@@ -1,4 +1,8 @@
+import hashlib
+import hmac
 import mimetypes
+import time
+from urllib.parse import urlencode
 
 import frappe
 import requests
@@ -6,7 +10,8 @@ from crm.api.doc import get_assignees
 from crm.fcrm.doctype.crm_notification.crm_notification import notify_user
 from crm.integrations.api import find_contact_lead_or_deal_from_number
 from frappe import _
-from frappe.utils import escape_html, get_url, now_datetime
+from frappe.utils import escape_html, now_datetime
+from frappe.utils.password import get_encryption_key
 from twilio.base.exceptions import TwilioRestException
 from twilio.twiml.messaging_response import MessagingResponse
 from werkzeug.wrappers import Response
@@ -17,6 +22,8 @@ from adm_crm.sms import opt_out
 
 RECORD_DOCTYPES = ("CRM Lead", "CRM Deal")
 REALTIME_EVENT = "adm_sms"
+# How long Twilio may fetch a picture being sent; it fetches it once, as it sends the text.
+MEDIA_LINK_SECONDS = 3600
 MESSAGE_FIELDS = [
 	"name",
 	"direction",
@@ -183,7 +190,7 @@ def send(reference_doctype: str, reference_name: str, body: str = "", file_url: 
 	if opt_out.is_opted_out(to_number):
 		frappe.throw(_("{0} replied STOP and cannot be texted").format(to_national(to_number)))
 	body = (body or "").strip()
-	media_url = [get_url(public_file(file_url))] if file_url else []
+	media_url = [media_link(private_file(file_url))] if file_url else []
 	if not body and not media_url:
 		frappe.throw(_("Write a message or add a picture"))
 
@@ -209,7 +216,7 @@ def send(reference_doctype: str, reference_name: str, body: str = "", file_url: 
 				"file_url": file_url,
 				"attached_to_doctype": "SMS Message",
 				"attached_to_name": message.name,
-				"is_private": 0,
+				"is_private": 1,
 			}
 		).insert(ignore_permissions=True)
 
@@ -295,8 +302,38 @@ def recipient(reference_doctype: str, reference_name: str) -> str:
 	return to_e164(mobile_no)
 
 
-def public_file(file_url: str) -> str:
-	"""Twilio fetches the picture from the site, so it must be a public file."""
-	if not frappe.db.exists("File", {"file_url": file_url, "is_private": 0}):
-		frappe.throw(_("Pictures sent by text must be uploaded as public files"))
+def private_file(file_url: str) -> str:
+	"""Pictures are kept private; the sender must be able to read the one they send."""
+	name = frappe.db.get_value("File", {"file_url": file_url, "is_private": 1})
+	if not name:
+		frappe.throw(_("Pictures sent by text must be uploaded as private files"))
+	frappe.has_permission("File", "read", name, throw=True)
 	return file_url
+
+
+# Twilio fetches the picture of an outgoing text from the site. The link is signed with the site's
+# encryption key and expires, so a private picture is reachable only through a link the site made.
+
+
+def media_signature(file_url: str, expires: int) -> str:
+	return hmac.new(get_encryption_key().encode(), f"{file_url}|{expires}".encode(), hashlib.sha256).hexdigest()
+
+
+def media_link(file_url: str) -> str:
+	expires = int(time.time()) + MEDIA_LINK_SECONDS
+	query = urlencode({"file_url": file_url, "expires": expires, "signature": media_signature(file_url, expires)})
+	return twilio_account.webhook_url("adm_crm.sms.api.media") + "?" + query
+
+
+@frappe.whitelist(allow_guest=True, methods=["GET", "HEAD"])
+def media(file_url: str, expires: str, signature: str) -> Response:
+	if not expires.isdigit() or int(expires) < time.time():
+		raise frappe.PermissionError
+	if not hmac.compare_digest(signature, media_signature(file_url, int(expires))):
+		raise frappe.PermissionError
+	name = frappe.db.get_value("File", {"file_url": file_url, "is_private": 1})
+	if not name:
+		raise frappe.DoesNotExistError
+	file = frappe.get_doc("File", name)
+	content_type = mimetypes.guess_type(file.file_name)[0] or "application/octet-stream"
+	return Response(file.get_content(), mimetype=content_type, headers={"Cache-Control": "private, no-store"})

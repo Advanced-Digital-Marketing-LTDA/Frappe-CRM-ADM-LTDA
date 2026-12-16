@@ -54,17 +54,21 @@ services:
     entrypoint: ["bash", "-ec"]
     command:
       - |
+        # A site counts as installed only once the last install step has written adm_installed to its
+        # config. One whose install was stopped partway (by a redeploy, say) holds no one's data yet,
+        # so it is installed again from the start.
         for site in $${SITES//,/ }; do
-          if [[ -d "sites/$$site" ]]; then
+          if grep -q '"adm_installed"' "sites/$$site/site_config.json" 2>/dev/null; then
             bench --site "$$site" migrate
           else
-            bench new-site "$$site" \
+            bench new-site "$$site" --force \
               --mariadb-user-host-login-scope='%' \
               --db-root-username=root --db-root-password="$$DB_ROOT_PASSWORD" \
               --admin-password="$$ADMIN_PASSWORD" \
               --install-app crm --install-app adm_crm
             bench --site "$$site" set-config host_name "https://$$site"
             bench --site "$$site" enable-scheduler
+            bench --site "$$site" set-config --parse adm_installed 1
           fi
         done
 

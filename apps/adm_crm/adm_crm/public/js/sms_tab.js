@@ -60,7 +60,7 @@
   async function uploadPicture(file, rec) {
     const form = new FormData()
     form.append('file', file, file.name)
-    form.append('is_private', '0')
+    form.append('is_private', '1')
     form.append('doctype', rec.doctype)
     form.append('docname', rec.name)
     const response = await fetch('/api/method/upload_file', {

@@ -8,6 +8,7 @@
 ;(() => {
   const API = '/api/method/adm_crm.sms.api.'
   const ROUTE = /^\/crm\/(leads|deals)\/([^/?#]+)/
+  const PANEL_ID = 'adm-sms-panel'
 
   let tabButton = null
   let panel = null
@@ -114,7 +115,8 @@
     if (!nativeTab) return
 
     // No role="tab": Reka would treat it as its own tab and collapse the panel the overlay sits on.
-    tabButton = el('button', { type: 'button', 'data-adm-sms-tab': '', class: nativeTab.className }, [
+    // It is a toggle button for the Texts panel instead.
+    tabButton = el('button', { type: 'button', 'data-adm-sms-tab': '', class: nativeTab.className, 'aria-pressed': 'false', 'aria-controls': PANEL_ID }, [
       el('span', { class: 'adm-sms-tab-label', text: 'Texts' }),
     ])
     tabButton.addEventListener('click', () => void openPanel(false))
@@ -138,7 +140,10 @@
   function closePanel() {
     if (panel) panel.remove()
     panel = null
-    if (tabButton) tabButton.classList.remove('adm-sms-tab-active')
+    if (tabButton) {
+      tabButton.classList.remove('adm-sms-tab-active')
+      tabButton.setAttribute('aria-pressed', 'false')
+    }
   }
 
   async function openPanel(focusComposer) {
@@ -148,9 +153,12 @@
       const host = visibleTabPanel()
       if (!host) return
       host.style.position = 'relative'
-      panel = el('div', { class: 'adm-sms-panel' })
+      panel = el('div', { class: 'adm-sms-panel', id: PANEL_ID, role: 'region', 'aria-label': 'Texts' })
       host.appendChild(panel)
-      if (tabButton) tabButton.classList.add('adm-sms-tab-active')
+      if (tabButton) {
+        tabButton.classList.add('adm-sms-tab-active')
+        tabButton.setAttribute('aria-pressed', 'true')
+      }
     }
     await render(rec, focusComposer)
   }
@@ -233,9 +241,9 @@
 
     const textarea = el('textarea', { rows: '3', placeholder: 'Write a text…' })
     textarea.value = draft
-    const picture = pictureInput || el('input', { type: 'file', accept: 'image/*' })
+    const picture = pictureInput || el('input', { type: 'file', accept: 'image/*', 'aria-label': 'Attach a picture' })
     const send = el('button', { type: 'button', class: 'adm-sms-send', text: 'Send' })
-    const status = el('span', { class: 'adm-sms-status' })
+    const status = el('span', { class: 'adm-sms-status', role: 'status', 'aria-live': 'polite' })
 
     const replies = el('select', { 'aria-label': 'Saved replies' }, [el('option', { value: '', text: 'Saved replies' })])
     for (const reply of thread.saved_replies) replies.append(el('option', { value: reply.body, text: reply.title }))
@@ -245,8 +253,12 @@
       textarea.focus()
     })
 
+    // The inputs are locked while a text is sending, so what is cleared afterwards is what was sent.
+    const setBusy = (busy) => {
+      for (const input of [textarea, replies, picture, send]) input.disabled = busy
+    }
     send.addEventListener('click', async () => {
-      send.disabled = true
+      setBusy(true)
       status.textContent = 'Sending…'
       try {
         const file = picture.files[0]
@@ -264,7 +276,7 @@
       } catch (error) {
         status.textContent = error.message
       } finally {
-        send.disabled = false
+        setBusy(false)
       }
     })
     textarea.addEventListener('keydown', (event) => {

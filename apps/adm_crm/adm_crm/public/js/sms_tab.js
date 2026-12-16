@@ -174,10 +174,17 @@
     try {
       thread = await api('get_thread', { reference_doctype: rec.doctype, reference_name: rec.name }, 'GET')
     } catch (error) {
-      if (stillShown()) panel.replaceChildren(el('div', { class: 'adm-sms-error', text: error.message }))
+      if (!stillShown()) return
+      // A failed refresh shows its error above the thread and leaves the composer, with any draft, alone.
+      const notice = el('div', { class: 'adm-sms-error adm-sms-refresh-error', role: 'alert', text: error.message })
+      const shown = panel.querySelector('.adm-sms-refresh-error')
+      if (shown) shown.replaceWith(notice)
+      else if (panel.querySelector('.adm-sms-composer')) panel.prepend(notice)
+      else panel.replaceChildren(notice)
       return
     }
     if (!stillShown()) return
+    panel.querySelector('.adm-sms-refresh-error')?.remove()
     const list = messageList(thread)
     // The composer stays mounted while nothing it shows has changed, so a refresh from an incoming
     // text or a status update leaves the draft, the chosen picture and a send in progress alone.

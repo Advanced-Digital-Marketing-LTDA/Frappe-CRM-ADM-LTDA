@@ -1,40 +1,45 @@
-# Island Time Pool Care CRM
+# Frappe CRM for Advanced Digital Marketing LTDA
 
-Frappe CRM v16.9.0 with `itpc_crm`, a Frappe app that adds two-way texting on the main number, SAS call forwarding with call logs, and the fields the GoHighLevel import needs.
+Frappe CRM v16.9.0 for the businesses Advanced Digital Marketing LTDA runs, one Frappe site per business at `<business>.crm.advanceddigitalmarketingltda.com`. Each site has its own database, users, Twilio account and settings. `adm_crm`, installed in every site, adds two-way texting on the business's main number, call forwarding to an answering service (SAS) with call logs, and the fields the GoHighLevel import needs.
 
 | Path | What it is |
 | --- | --- |
 | `compose.yaml` | Coolify Docker Compose stack |
-| `Dockerfile` | Frappe's CRM image, pinned by digest, plus `itpc_crm` |
-| `apps/itpc_crm` | The custom app |
+| `Dockerfile` | Frappe's CRM image, pinned by digest, plus `adm_crm` |
+| `apps/adm_crm` | The custom app |
 | `scripts/ghl_import.py` | GoHighLevel to Frappe CRM import |
 
 ## Deploy in Coolify
 
-1. New resource, Docker Compose, this repository, base directory `/crm`, compose file `compose.yaml`.
-2. Set the variables in `.env.example`.
-3. Give only the `frontend` service a domain: enter `https://ilcp.advanceddigitalmarketingltda.com:8080` in its Domains field. The `:8080` tells Coolify's proxy which container port to send to; people still open `https://ilcp.advanceddigitalmarketingltda.com` on port 443.
-4. Deploy. `migrate` creates the site on the first run and runs `bench migrate` on each later deploy.
+1. New resource, Docker Compose, this repository, compose file `compose.yaml`.
+2. Set the variables in `.env.example`. `SITES` lists one site per business, separated by commas.
+3. Give only the `frontend` service domains: one per site, separated by commas, each with `:8080`, for example `https://islandtime.crm.advanceddigitalmarketingltda.com:8080`. The `:8080` tells Coolify's proxy which container port to send to; people open `https://islandtime.crm.advanceddigitalmarketingltda.com` on port 443.
+4. DNS: an A record per site (or one wildcard `*.crm`) in the advanceddigitalmarketingltda.com zone, pointing at the server.
+5. Deploy. `migrate` creates each site in `SITES` that does not exist yet and runs `bench migrate` on every site, on each deploy.
 
-The stack has its own Coolify network and volumes (`sites`, `logs`, `db-data`, `redis-queue-data`) and publishes no ports. MariaDB and Redis are reachable only inside it. Other Coolify resources are not touched.
+The stack has its own Coolify network and volumes (`sites`, `logs`, `db-data`, `redis-queue-data`) and publishes no ports. MariaDB and Redis are reachable only inside it. Other Coolify resources are not touched. All sites share the stack's containers; each site has its own database.
+
+To add a business: add its site to `SITES` and its domain to `frontend`, add its DNS record, redeploy, then set the new site up as below.
 
 To upgrade Frappe CRM, change the tag and digest in `Dockerfile` to a newer `ghcr.io/frappe/crm` release and redeploy.
 
-### After the first deploy
+### Setting up a new site
 
-1. Log in as Administrator with `ADMIN_PASSWORD`. Frappe CRM's guided setup offers demo data on the first visit; skip it.
-2. Set the site time zone to America/Chicago (Desk, System Settings).
-3. CRM Settings, Twilio: account SID and auth token, then API key, secret and TwiML app as Frappe CRM asks.
-4. Desk, ITPC Phone Settings: turn on texting, set the main number, and add a forwarding rule per Twilio number with the SAS number it rings.
+1. Log in as Administrator with `ADMIN_PASSWORD`, then change that site's Administrator password. Frappe CRM's guided setup offers demo data on the first visit; skip it.
+2. Set the site's time zone (Desk, System Settings).
+3. CRM Settings, Twilio: the business's Twilio account (or subaccount) SID and auth token. On save Frappe CRM creates its own API key and TwiML app in that account.
+4. Desk, ADM Phone Settings: turn on texting, set the business's texting number, and add a forwarding rule per Twilio number with the SAS number it rings.
 
 ## Twilio webhooks
 
+On each Twilio number, with the site of the business that owns it:
+
 | Twilio number setting | URL |
 | --- | --- |
-| A message comes in (HTTP POST) | `https://ilcp.advanceddigitalmarketingltda.com/api/method/itpc_crm.sms.api.inbound` |
-| A call comes in (HTTP POST) | `https://ilcp.advanceddigitalmarketingltda.com/api/method/itpc_crm.voice.api.incoming` |
+| A message comes in (HTTP POST) | `https://<site>/api/method/adm_crm.sms.api.inbound` |
+| A call comes in (HTTP POST) | `https://<site>/api/method/adm_crm.voice.api.incoming` |
 
-Every request is checked against the Twilio signature with the auth token in CRM Twilio Settings.
+Every request is checked against the Twilio signature with the auth token in that site's CRM Twilio Settings.
 
 ## What the app adds
 
@@ -46,11 +51,11 @@ Every request is checked against the Twilio signature with the auth token in CRM
 
 ## GoHighLevel import
 
-Create API keys for a CRM user (Desk, User, API Access), then for each GoHighLevel location:
+Create API keys for a CRM user in the business's site (Desk, User, API Access), then for each GoHighLevel location:
 
 ```sh
 export GHL_TOKEN=... GHL_LOCATION_ID=...
-export FRAPPE_URL=https://ilcp.advanceddigitalmarketingltda.com FRAPPE_API_KEY=... FRAPPE_API_SECRET=...
+export FRAPPE_URL=https://islandtime.crm.advanceddigitalmarketingltda.com FRAPPE_API_KEY=... FRAPPE_API_SECRET=...
 python3 scripts/ghl_import.py --business "Island Time" --business-number +18323044099 \
   --report ghl-import-island-time.md --dry-run
 ```

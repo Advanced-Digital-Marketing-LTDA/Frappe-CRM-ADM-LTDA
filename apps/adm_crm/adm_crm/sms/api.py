@@ -151,14 +151,18 @@ def notify_assignees(message) -> None:
 
 
 def publish(message) -> None:
-	"""Tells open SMS tabs of the record to reload."""
-	frappe.publish_realtime(
-		REALTIME_EVENT,
-		{"reference_doctype": message.reference_doctype, "reference_name": message.reference_name},
-		doctype=message.reference_doctype,
-		docname=message.reference_name,
-		after_commit=True,
-	)
+	"""Tells open SMS tabs of the record to reload, and of the deals converted from it, which show its texts."""
+	records = [(message.reference_doctype, message.reference_name)]
+	if message.reference_doctype == "CRM Lead":
+		records += [("CRM Deal", deal) for deal in frappe.get_all("CRM Deal", {"lead": message.reference_name}, pluck="name")]
+	for doctype, name in records:
+		frappe.publish_realtime(
+			REALTIME_EVENT,
+			{"reference_doctype": doctype, "reference_name": name},
+			doctype=doctype,
+			docname=name,
+			after_commit=True,
+		)
 
 
 def twilio_status(status: str) -> str:

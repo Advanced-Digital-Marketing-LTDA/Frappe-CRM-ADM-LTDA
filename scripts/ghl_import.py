@@ -78,6 +78,8 @@ CALL_STATUS = {
 LOST_REASON = "Other"
 
 
+CUSTOM_FIELDS_NOTE = "GoHighLevel custom fields"
+
 class GHL:
 	def __init__(self, token: str, location_id: str):
 		self.location_id = location_id
@@ -310,6 +312,8 @@ class Importer:
 		if existing:
 			self.report.skipped["leads"] += 1
 			self.record_of_contact[contact["id"]] = ("CRM Lead", existing)
+			# A run stopped after the insert may have left its tags or custom fields out.
+			self.after_record(contact, "CRM Lead", existing)
 			return
 		name = self.frappe.insert(
 			"CRM Lead",
@@ -352,6 +356,7 @@ class Importer:
 			deal = self.frappe.find("CRM Deal", {"ghl_id": opportunity["id"]})
 			if deal:
 				self.report.skipped["deals"] += 1
+				self.after_record(contact, "CRM Deal", deal, opportunity.get("name"))
 			else:
 				deal = self.frappe.insert(
 					"CRM Deal",
@@ -377,6 +382,7 @@ class Importer:
 		return company
 
 	def after_record(self, contact: dict, doctype: str, name: str, title: str | None = None) -> None:
+		"""Tags and the custom-field note; safe to run again on a record that already has them."""
 		for tag in contact.get("tags") or []:
 			self.frappe.add_tag(doctype, name, tag)
 		values = [
@@ -386,15 +392,14 @@ class Importer:
 		]
 		if title:
 			values.insert(0, ("Opportunity name", title))
-		if values:
+		note = {"title": CUSTOM_FIELDS_NOTE, "reference_doctype": doctype, "reference_docname": name}
+		if values and not self.frappe.find("FCRM Note", note):
 			rows = "".join(f"<li><strong>{label}</strong>: {value}</li>" for label, value in values)
 			self.frappe.insert(
 				"FCRM Note",
 				{
-					"title": "GoHighLevel custom fields",
+					**note,
 					"content": f"<ul>{rows}</ul>",
-					"reference_doctype": doctype,
-					"reference_docname": name,
 				},
 			)
 

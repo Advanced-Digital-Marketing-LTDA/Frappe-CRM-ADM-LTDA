@@ -48,7 +48,7 @@ services:
     <<: [*app, *after_configurator]
     restart: on-failure:3
     environment:
-      SITES: ${SITES:?Set SITES to the sites, one per business, for example islandtime.crm.advanceddigitalmarketingltda.com}
+      SITES: ${SITES:?Set SITES to the sites, one per business, for example ilcp.crm.advanceddigitalmarketingltda.com,itpc.crm.advanceddigitalmarketingltda.com}
       DB_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Set DB_ROOT_PASSWORD}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD:?Set ADMIN_PASSWORD, the first Administrator password of each new site}
     entrypoint: ["bash", "-ec"]

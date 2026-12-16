@@ -13,7 +13,7 @@ Frappe CRM v16.9.0 for the businesses Advanced Digital Marketing LTDA runs, one 
 
 1. New resource, Docker Compose, this repository, compose file `compose.yaml`.
 2. Set the variables in `.env.example`. `SITES` lists one site per business, separated by commas.
-3. Give only the `frontend` service domains: one per site, separated by commas, each with `:8080`, for example `https://islandtime.crm.advanceddigitalmarketingltda.com:8080`. The `:8080` tells Coolify's proxy which container port to send to; people open `https://islandtime.crm.advanceddigitalmarketingltda.com` on port 443.
+3. Give only the `frontend` service domains: one per site, separated by commas, each with `:8080`, for example `https://ilcp.crm.advanceddigitalmarketingltda.com:8080,https://itpc.crm.advanceddigitalmarketingltda.com:8080`. The `:8080` tells Coolify's proxy which container port to send to; people open `https://itpc.crm.advanceddigitalmarketingltda.com` on port 443.
 4. DNS: an A record per site (or one wildcard `*.crm`) in the advanceddigitalmarketingltda.com zone, pointing at the server.
 5. Deploy. `migrate` creates each site in `SITES` that does not exist yet and runs `bench migrate` on every site, on each deploy.
 
@@ -55,7 +55,7 @@ Create API keys for a CRM user in the business's site (Desk, User, API Access), 
 
 ```sh
 export GHL_TOKEN=... GHL_LOCATION_ID=...
-export FRAPPE_URL=https://islandtime.crm.advanceddigitalmarketingltda.com FRAPPE_API_KEY=... FRAPPE_API_SECRET=...
+export FRAPPE_URL=https://itpc.crm.advanceddigitalmarketingltda.com FRAPPE_API_KEY=... FRAPPE_API_SECRET=...
 python3 scripts/ghl_import.py --business "Island Time" --business-number +18323044099 \
   --report ghl-import-island-time.md --dry-run
 ```

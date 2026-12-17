@@ -220,6 +220,8 @@ def send(reference_doctype: str, reference_name: str, body: str = "", file_url: 
 			}
 		).insert(ignore_permissions=True)
 
+	# With a Messaging Service set, Twilio sends through it, from the Main Number in its sender pool.
+	service = {"messaging_service_sid": settings.messaging_service_sid} if settings.messaging_service_sid else {}
 	try:
 		sent = twilio_account.client().messages.create(
 			to=to_number,
@@ -227,6 +229,7 @@ def send(reference_doctype: str, reference_name: str, body: str = "", file_url: 
 			body=body,
 			media_url=media_url,
 			status_callback=twilio_account.webhook_url("adm_crm.sms.api.status_callback"),
+			**service,
 		)
 	except TwilioRestException as error:
 		message.status = "Failed"

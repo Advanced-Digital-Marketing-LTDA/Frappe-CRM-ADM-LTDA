@@ -7,6 +7,7 @@
   "section_sms",
   "sms_enabled",
   "sms_number",
+  "messaging_service_sid",
   "section_calls",
   "forwarding_rules",
   "dial_timeout"
@@ -32,6 +33,12 @@
    "options": "Phone"
   },
   {
+   "description": "The Messaging Service (MG…) of the A2P 10DLC campaign the Main Number is registered under. Twilio Console: Messaging, Services. Texts are then sent through it, from the Main Number.",
+   "fieldname": "messaging_service_sid",
+   "fieldtype": "Data",
+   "label": "Messaging Service SID"
+  },
+  {
    "fieldname": "section_calls",
    "fieldtype": "Section Break",
    "label": "Incoming Calls"
@@ -52,7 +59,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-16 12:00:00.000000",
+ "modified": "2026-12-17 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ADM CRM",
  "name": "ADM Phone Settings",

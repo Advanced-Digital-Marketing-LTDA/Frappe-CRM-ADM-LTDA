@@ -9,10 +9,9 @@ class ADMPhoneSettings(Document):
 	def validate(self):
 		if self.sms_number:
 			self.sms_number = to_e164(self.sms_number)
-		if self.messaging_service_sid:
-			self.messaging_service_sid = self.messaging_service_sid.strip()
-			if not self.messaging_service_sid.startswith("MG"):
-				frappe.throw(_("A Messaging Service SID starts with MG"))
+		self.messaging_service_sid = (self.messaging_service_sid or "").strip()
+		if self.messaging_service_sid and not self.messaging_service_sid.startswith("MG"):
+			frappe.throw(_("A Messaging Service SID starts with MG"))
 		seen = set()
 		for rule in self.forwarding_rules:
 			rule.twilio_number = to_e164(rule.twilio_number)

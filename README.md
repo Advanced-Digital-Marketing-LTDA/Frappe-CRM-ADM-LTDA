@@ -28,7 +28,7 @@ To upgrade Frappe CRM, change the tag and digest in `Dockerfile` to a newer `ghc
 1. Log in as Administrator with `ADMIN_PASSWORD`, then change that site's Administrator password. Frappe CRM's guided setup offers demo data on the first visit; skip it.
 2. Set the site's time zone (Desk, System Settings).
 3. CRM Settings, Twilio: the business's Twilio account (or subaccount) SID and auth token. On save Frappe CRM creates its own API key and TwiML app in that account.
-4. Desk, ADM Phone Settings: turn on texting, set the business's texting number, and add a forwarding rule per Twilio number with the SAS number it rings.
+4. Desk, ADM Phone Settings: turn on texting, set the business's texting number, and add a forwarding rule per Twilio number with the SAS number it rings. Put the SID (MG…) of the Messaging Service that holds the texting number for its A2P 10DLC campaign in Messaging Service SID (Twilio Console, Messaging, Services); texts are then sent through that service.
 
 ## Twilio webhooks
 

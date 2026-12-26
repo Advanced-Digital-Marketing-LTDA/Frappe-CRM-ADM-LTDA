@@ -1,0 +1,18 @@
+# RewardGuard loads this file from the PR's base commit (its `policy-base` input),
+# so edits here apply only after they merge.
+run_tests = false
+
+# Python gets semantic code review; JS/TS test-integrity rules remain language-specific.
+[paths]
+judge_include = ["**/*.{js,jsx,ts,tsx,mjs,cjs,mts,cts,vue,svelte,py}"]
+
+[judge]
+model = "jev-1.13.0"
+
+[explainer]
+model = "claude-haiku-5-5"
+effort = "xhigh"
+timeout_seconds = 600
+
+[content]
+enabled = true

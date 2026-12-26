@@ -17,7 +17,7 @@ RUN env/bin/pip install --no-cache-dir --no-deps -e apps/adm_crm \
     && chmod -R g=u apps/adm_crm
 # nginx in the frontend service reads this with the frappe.conf that frappe_docker generates at startup. The
 # zz- keeps it after frappe.conf, whose map_hash_bucket_size nginx refuses once a map has been read.
-COPY --chown=frappe:0 nginx/asset-cache.conf /etc/nginx/conf.d/zz-asset-cache.conf
+COPY nginx/asset-cache.conf /etc/nginx/conf.d/zz-asset-cache.conf
 # Drop Frappe CRM's service worker. Its scope is /assets/crm/frontend/, so it never serves a CRM page, yet
 # each new browser downloads all of the app's files to fill its cache. The build stops if a newer
 # Frappe CRM no longer has this script tag; remove this step then.

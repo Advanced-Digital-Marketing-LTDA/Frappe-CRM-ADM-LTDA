@@ -1,3 +1,5 @@
+/* global frappe, __ */
+
 const START = 'adm_crm.adm_crm.doctype.gohighlevel_import.gohighlevel_import.start'
 
 frappe.ui.form.on('GoHighLevel Import', {

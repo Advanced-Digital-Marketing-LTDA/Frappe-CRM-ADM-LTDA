@@ -116,7 +116,7 @@ class TestGoHighLevelImport(IntegrationTestCase):
 		settings = frappe.get_doc(screen.DOCTYPE)
 		settings.update(
 			{
-				"token": "pit-test",
+				"token": frappe.generate_hash(),
 				"location_id": "location",
 				"business_name": "Ghltest",
 				"business_number": "(832) 304-4099",

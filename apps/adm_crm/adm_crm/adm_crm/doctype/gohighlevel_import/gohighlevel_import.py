@@ -1,0 +1,168 @@
+from collections import Counter
+from contextlib import contextmanager
+from zoneinfo import ZoneInfo
+
+import frappe
+from frappe import _
+from frappe.desk.doctype.tag.tag import DocTags
+from frappe.model.document import Document
+from frappe.utils import get_system_timezone, now_datetime, strip_html
+from frappe.utils.background_jobs import get_queue, is_job_enqueued
+from rq.registry import StartedJobRegistry
+
+from adm_crm.ghl_import import GHL, REJECTED_STATUSES, Importer, Rejected, Report
+from adm_crm.phone import to_e164
+
+DOCTYPE = "GoHighLevel Import"
+JOB_ID = "gohighlevel_import"
+QUEUE = "long"
+# GoHighLevel is read one contact at a time, so a large location takes hours.
+JOB_TIMEOUT = 24 * 60 * 60
+
+
+class GoHighLevelImport(Document):
+	def onload(self):
+		self.set_onload("active", self.is_active())
+
+	def validate(self):
+		self.token = self.token.strip()
+		self.location_id = self.location_id.strip()
+		self.business_number = to_e164(self.business_number)
+
+	def is_active(self) -> bool:
+		"""Whether a run is waiting or working. A run stopped by a redeploy keeps its status, but its job stops
+		reporting to the queue."""
+		if self.status not in ("Queued", "Running"):
+			return False
+		# Marks jobs that stopped reporting as failed. Workers do this too, but only every ten minutes.
+		StartedJobRegistry(queue=get_queue(QUEUE)).cleanup()
+		return is_job_enqueued(JOB_ID)
+
+
+class SiteRecords:
+	"""Writes the import's records into this site. Each write is committed, so a run that stops keeps what it
+	moved and the next one skips it. Only System Managers can start an import, so permissions are not checked."""
+
+	def __init__(self, dry_run: bool):
+		self.dry_run = dry_run
+		self.created = Counter()
+		self.inserting = None  # the record being written, named in the error of a run it stops
+
+	def find(self, doctype: str, filters: dict) -> str | None:
+		return frappe.db.get_value(doctype, filters)
+
+	def insert(self, doctype: str, doc: dict) -> str:
+		if self.dry_run:
+			self.created[doctype] += 1
+			return f"(new {doctype})"
+		ghl_id = doc.get("ghl_id") or doc.get("external_id")
+		self.inserting = f"{doctype} (GoHighLevel ID {ghl_id})" if ghl_id else doctype
+		with self.writing():
+			name = frappe.new_doc(doctype, **doc).insert(ignore_permissions=True).name
+		self.inserting = None
+		self.created[doctype] += 1
+		return name
+
+	def ensure(self, doctype: str, name: str, doc: dict) -> None:
+		if self.dry_run or frappe.db.exists(doctype, name):
+			return
+		self.insert(doctype, doc)
+
+	def attach(self, doctype: str, name: str, file_name: str, content: bytes) -> None:
+		self.insert(
+			"File",
+			{
+				"file_name": file_name,
+				"attached_to_doctype": doctype,
+				"attached_to_name": name,
+				"folder": "Home",
+				"is_private": 1,
+				"content": content,
+			},
+		)
+
+	def add_tag(self, doctype: str, name: str, tag: str) -> None:
+		if self.dry_run:
+			return
+		with self.writing():
+			DocTags(doctype).add(name, tag)
+
+	@contextmanager
+	def writing(self):
+		"""Commits a write, or undoes it and raises Rejected if the site does not accept the record."""
+		try:
+			yield
+		except (frappe.ValidationError, frappe.NameError) as error:
+			# Others of these classes, such as a site in maintenance, are no fault of the record.
+			if error.http_status_code not in REJECTED_STATUSES:
+				raise
+			frappe.db.rollback()
+			self.inserting = None
+			raise Rejected(" ".join(strip_html(str(error)).split())) from error
+		frappe.db.commit()
+
+
+@frappe.whitelist(methods=["POST"])
+def start(dry_run: bool) -> None:
+	"""Starts an import, or a dry run, in the background with the saved settings."""
+	settings = frappe.get_doc(DOCTYPE)
+	settings.check_permission("write")
+	if settings.is_active():
+		frappe.throw(_("An import is already running"))
+	settings.update(
+		{
+			"status": "Queued",
+			"dry_run": dry_run,
+			"started_on": now_datetime(),
+			"finished_on": None,
+			"error": None,
+			"report": None,
+		}
+	)
+	settings.save()
+	frappe.enqueue(run, queue=QUEUE, timeout=JOB_TIMEOUT, job_id=JOB_ID, enqueue_after_commit=True, dry_run=dry_run)
+
+
+def run(dry_run: bool) -> None:
+	settings = frappe.get_doc(DOCTYPE)
+	settings.db_set("status", "Running", notify=True, commit=True)
+	report = Report(settings.business_name)
+	records = SiteRecords(dry_run)
+	try:
+		ghl = GHL(settings.get_password("token"), settings.location_id)
+		Importer(ghl, records, report, ZoneInfo(get_system_timezone()), settings.business_number).run()
+	except Exception as error:
+		frappe.db.rollback()
+		details = strip_html(str(error)) or type(error).__name__
+		if records.inserting:
+			details = f"{records.inserting}: {details}"
+		finish(dry_run, report.render(records.created), details)
+		raise  # Frappe keeps the traceback in the Error Log
+	finish(dry_run, report.render(records.created))
+
+
+def finish(dry_run: bool, report: str, error: str | None = None) -> None:
+	"""Shows the run's result on the screen and keeps its report as a private file there."""
+	# Read again: the settings may have been saved while the import ran.
+	settings = frappe.get_doc(DOCTYPE)
+	finished_on = now_datetime()
+	kind = "dry-run" if dry_run else "import"
+	content = f"{report}\n## Stopped by an error\n\n{error}\n" if error else report
+	frappe.new_doc(
+		"File",
+		file_name=f"ghl-{kind}-{finished_on:%Y-%m-%d-%H%M%S}.md",
+		attached_to_doctype=DOCTYPE,
+		attached_to_name=DOCTYPE,
+		is_private=1,
+		content=content,
+	).insert(ignore_permissions=True)
+	settings.db_set(
+		{
+			"status": "Failed" if error else "Finished",
+			"finished_on": finished_on,
+			"error": error,
+			"report": report,
+		},
+		notify=True,
+		commit=True,
+	)

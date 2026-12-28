@@ -1,0 +1,6 @@
+---
+# Tests are left out of the complexity a pull request may add. Codacy still checks them for issues.
+engines:
+  metric:
+    exclude_paths:
+      - "**/test_*.py"

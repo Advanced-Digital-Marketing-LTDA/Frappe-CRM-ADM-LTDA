@@ -1,0 +1,143 @@
+{
+ "actions": [],
+ "creation": "2026-12-28 12:00:00.000000",
+ "doctype": "DocType",
+ "engine": "InnoDB",
+ "field_order": [
+  "section_source",
+  "token",
+  "location_id",
+  "column_break_source",
+  "business_name",
+  "business_number",
+  "section_run",
+  "status",
+  "dry_run",
+  "column_break_run",
+  "started_on",
+  "finished_on",
+  "section_report",
+  "error",
+  "report"
+ ],
+ "fields": [
+  {
+   "fieldname": "section_source",
+   "fieldtype": "Section Break",
+   "label": "GoHighLevel Location"
+  },
+  {
+   "description": "GoHighLevel: the location's Settings, Private Integrations. Scopes: contacts.readonly, opportunities.readonly, conversations.readonly, conversations/message.readonly, locations.readonly, locations/customFields.readonly, users.readonly.",
+   "fieldname": "token",
+   "fieldtype": "Password",
+   "label": "Private Integration Token",
+   "reqd": 1
+  },
+  {
+   "fieldname": "location_id",
+   "fieldtype": "Data",
+   "label": "Location ID",
+   "reqd": 1
+  },
+  {
+   "fieldname": "column_break_source",
+   "fieldtype": "Column Break"
+  },
+  {
+   "description": "Used in the report.",
+   "fieldname": "business_name",
+   "fieldtype": "Data",
+   "label": "Business Name",
+   "reqd": 1
+  },
+  {
+   "description": "The location's GoHighLevel phone number, for example +18323044099: the business side of its texts and calls.",
+   "fieldname": "business_number",
+   "fieldtype": "Data",
+   "label": "Business Phone Number",
+   "options": "Phone",
+   "reqd": 1
+  },
+  {
+   "depends_on": "status",
+   "fieldname": "section_run",
+   "fieldtype": "Section Break",
+   "label": "Last Run"
+  },
+  {
+   "fieldname": "status",
+   "fieldtype": "Select",
+   "label": "Status",
+   "no_copy": 1,
+   "options": "\nQueued\nRunning\nFinished\nFailed",
+   "read_only": 1
+  },
+  {
+   "fieldname": "dry_run",
+   "fieldtype": "Check",
+   "label": "Dry Run",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "column_break_run",
+   "fieldtype": "Column Break"
+  },
+  {
+   "fieldname": "started_on",
+   "fieldtype": "Datetime",
+   "label": "Started On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "finished_on",
+   "fieldtype": "Datetime",
+   "label": "Finished On",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "depends_on": "eval:doc.error || doc.report",
+   "fieldname": "section_report",
+   "fieldtype": "Section Break"
+  },
+  {
+   "depends_on": "error",
+   "fieldname": "error",
+   "fieldtype": "Text",
+   "label": "Error",
+   "no_copy": 1,
+   "read_only": 1
+  },
+  {
+   "fieldname": "report",
+   "fieldtype": "Text",
+   "label": "Report",
+   "no_copy": 1,
+   "read_only": 1
+  }
+ ],
+ "issingle": 1,
+ "links": [],
+ "modified": "2026-12-28 12:00:00.000000",
+ "modified_by": "Administrator",
+ "module": "ADM CRM",
+ "name": "GoHighLevel Import",
+ "owner": "Administrator",
+ "permissions": [
+  {
+   "create": 1,
+   "delete": 1,
+   "email": 1,
+   "print": 1,
+   "read": 1,
+   "role": "System Manager",
+   "share": 1,
+   "write": 1
+  }
+ ],
+ "sort_field": "creation",
+ "sort_order": "DESC",
+ "states": []
+}

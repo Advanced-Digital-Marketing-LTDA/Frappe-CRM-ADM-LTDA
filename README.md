@@ -51,7 +51,16 @@ Every request is checked against the Twilio signature with the auth token in tha
 
 ## GoHighLevel import
 
-Create API keys for a CRM user in the business's site (Desk, User, API Access), then for each GoHighLevel location:
+In the business's site, open the CRM's app menu and choose **GoHighLevel Import** (System Managers only). Fill in the location's Private Integration token, location ID, business name and GoHighLevel phone number, then:
+
+- **Dry Run** reads GoHighLevel and reports the counts without writing to the CRM.
+- **Import** moves the data. Running it again skips what is already imported, so a run stopped by an error or a redeploy continues where it left off.
+
+A record the CRM rejects, such as a contact with an invalid email, is left out and listed under **Needs a look** in the report, and the import carries on. Correct it in GoHighLevel and run the import again to move it. Contacts, users and pictures that GoHighLevel no longer has are listed there too: a deleted user's records move without an owner, and a text moves without its deleted picture. The same list names texts and calls whose GoHighLevel status or length is missing or unknown, and leads that have since become deals.
+
+The import runs in the background. The report lists what moved and what stays in GoHighLevel, and each run's report stays attached to the screen as a private file. Set the site's time zone first (Desk, System Settings): texts and calls are saved in it. All sites share one worker for long jobs, so other long jobs wait while an import runs.
+
+The same import runs from a terminal. Create API keys for a CRM user in the site (Desk, User, API Access), then from a checkout of this repository:
 
 ```sh
 export GHL_TOKEN=... GHL_LOCATION_ID=...
@@ -60,7 +69,7 @@ python3 scripts/ghl_import.py --business "Island Time" --business-number +183230
   --report ghl-import-island-time.md --dry-run
 ```
 
-Drop `--dry-run` to write. The script needs Python 3.10 or later and `requests`. Running it again skips what is already imported. The report lists what moved and what stays in GoHighLevel.
+Drop `--dry-run` to write. The script needs Python 3.10 or later and `requests`.
 
 ## Backups
 

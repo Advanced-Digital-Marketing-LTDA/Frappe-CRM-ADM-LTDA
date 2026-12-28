@@ -71,7 +71,11 @@ CUSTOM_FIELDS = {
 
 
 def after_install():
+	from crm.fcrm.doctype.fcrm_settings.fcrm_settings import after_migrate as sync_app_menu
+
 	after_migrate()
+	# On later deploys Frappe CRM does this itself, on migrate.
+	sync_app_menu()
 
 
 def after_migrate():

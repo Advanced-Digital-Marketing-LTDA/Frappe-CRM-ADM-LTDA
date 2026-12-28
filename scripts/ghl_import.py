@@ -4,7 +4,8 @@
 What moves, and the token's scopes, are described in apps/adm_crm/adm_crm/ghl_import.py, which holds the
 import itself. The same import runs from the GoHighLevel Import screen in the CRM.
 
-The script can be run again: what is already in Frappe CRM is skipped. It writes a report of what moved and
+The script can be run again: what is already in Frappe CRM is skipped. A record Frappe CRM rejects is left out
+and listed in the report. It writes a report of what moved and
 what did not to the file given with --report.
 
 Usage:
@@ -18,6 +19,7 @@ Usage:
 import argparse
 import json
 import os
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -27,7 +29,7 @@ import requests
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "apps" / "adm_crm"))
 
-from adm_crm.ghl_import import GHL, Importer, Report  # noqa: E402
+from adm_crm.ghl_import import GHL, REJECTED_STATUSES, Importer, Rejected, Report  # noqa: E402
 
 
 class Frappe:
@@ -40,6 +42,8 @@ class Frappe:
 
 	def call(self, method: str, path: str, **kwargs) -> dict:
 		response = self.session.request(method, self.url + path, timeout=60, **kwargs)
+		if response.status_code in REJECTED_STATUSES:
+			raise Rejected(rejection(response.json()))
 		if not response.ok:
 			raise RuntimeError(f"{method} {path} failed ({response.status_code}): {response.text[:500]}")
 		return response.json()
@@ -53,10 +57,9 @@ class Frappe:
 		return data[0]["name"] if data else None
 
 	def insert(self, doctype: str, doc: dict) -> str:
+		name = f"(new {doctype})" if self.dry_run else self.call("POST", f"/api/resource/{doctype}", json=doc)["data"]["name"]
 		self.created[doctype] += 1
-		if self.dry_run:
-			return f"(new {doctype})"
-		return self.call("POST", f"/api/resource/{doctype}", json=doc)["data"]["name"]
+		return name
 
 	def ensure(self, doctype: str, name: str, doc: dict) -> None:
 		if self.dry_run or self.call("GET", f"/api/resource/{doctype}", params={"filters": json.dumps([["name", "=", name]])})["data"]:
@@ -65,20 +68,25 @@ class Frappe:
 
 	def attach(self, doctype: str, name: str, file_name: str, content: bytes) -> None:
 		"""Uploads a file and attaches it, private, to the record."""
+		if not self.dry_run:
+			self.call(
+				"POST",
+				"/api/method/upload_file",
+				files={"file": (file_name, content)},
+				data={"doctype": doctype, "docname": name, "is_private": 1},
+			)
 		self.created["File"] += 1
-		if self.dry_run:
-			return
-		self.call(
-			"POST",
-			"/api/method/upload_file",
-			files={"file": (file_name, content)},
-			data={"doctype": doctype, "docname": name, "is_private": 1},
-		)
 
 	def add_tag(self, doctype: str, name: str, tag: str) -> None:
 		if self.dry_run:
 			return
 		self.call("POST", "/api/method/frappe.desk.doctype.tag.tag.add_tag", json={"tag": tag, "dt": doctype, "dn": name})
+
+
+def rejection(body: dict) -> str:
+	"""Why Frappe did not accept a record, from its error response."""
+	messages = [json.loads(message)["message"] for message in json.loads(body.get("_server_messages", "[]"))]
+	return " ".join(re.sub(r"<[^>]+>", "", ": ".join([body["exc_type"], *messages])).split())
 
 
 def write_report(path: str, text: str) -> None:

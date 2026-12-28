@@ -1,4 +1,5 @@
 from collections import Counter
+from contextlib import contextmanager
 from zoneinfo import ZoneInfo
 
 import frappe
@@ -9,7 +10,7 @@ from frappe.utils import get_system_timezone, now_datetime, strip_html
 from frappe.utils.background_jobs import get_queue, is_job_enqueued
 from rq.registry import StartedJobRegistry
 
-from adm_crm.ghl_import import GHL, Importer, Report
+from adm_crm.ghl_import import GHL, REJECTED_STATUSES, Importer, Rejected, Report
 from adm_crm.phone import to_e164
 
 DOCTYPE = "GoHighLevel Import"
@@ -56,8 +57,8 @@ class SiteRecords:
 			return f"(new {doctype})"
 		ghl_id = doc.get("ghl_id") or doc.get("external_id")
 		self.inserting = f"{doctype} (GoHighLevel ID {ghl_id})" if ghl_id else doctype
-		name = frappe.new_doc(doctype, **doc).insert(ignore_permissions=True).name
-		frappe.db.commit()
+		with self.writing():
+			name = frappe.new_doc(doctype, **doc).insert(ignore_permissions=True).name
 		self.inserting = None
 		self.created[doctype] += 1
 		return name
@@ -83,7 +84,21 @@ class SiteRecords:
 	def add_tag(self, doctype: str, name: str, tag: str) -> None:
 		if self.dry_run:
 			return
-		DocTags(doctype).add(name, tag)
+		with self.writing():
+			DocTags(doctype).add(name, tag)
+
+	@contextmanager
+	def writing(self):
+		"""Commits a write, or undoes it and raises Rejected if the site does not accept the record."""
+		try:
+			yield
+		except (frappe.ValidationError, frappe.NameError) as error:
+			# Others of these classes, such as a site in maintenance, are no fault of the record.
+			if error.http_status_code not in REJECTED_STATUSES:
+				raise
+			frappe.db.rollback()
+			self.inserting = None
+			raise Rejected(" ".join(strip_html(str(error)).split())) from error
 		frappe.db.commit()
 
 

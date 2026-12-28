@@ -17,18 +17,23 @@ What moves, in this order:
 Every record created keeps its GoHighLevel ID (ghl_id, or external_id on texts, ghl-<id> on calls), so
 an import can be run again: what is already in Frappe CRM is skipped.
 
+A record Frappe CRM rejects is left out and listed in the report, and the import carries on. Any other error,
+such as a refused token or a service that does not answer, stops it.
+
 API reference: https://github.com/GoHighLevel/highlevel-api-docs (apps/*.json), base URL
 https://services.leadconnectorhq.com. The token is a Private Integration token of the location with
 these scopes: contacts.readonly, opportunities.readonly, conversations.readonly,
 conversations/message.readonly, locations.readonly, locations/customFields.readonly, users.readonly.
 
 The Importer writes through the object it is given as `frappe`, which has the methods find, insert, ensure,
-attach and add_tag and the attributes dry_run and created. The script's writes over Frappe's REST API and the
+attach and add_tag and the attributes dry_run and created. Its writes raise Rejected for a record the CRM
+does not accept. The script's writes over Frappe's REST API and the
 screen's writes from inside the site. This module does not import Frappe, so the script runs without it.
 """
 
 import time
 from collections import Counter, defaultdict
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime
 from html import escape
@@ -70,6 +75,14 @@ CALL_STATUS = {
 # One of Frappe CRM's default lost reasons; "Other" requires the notes the script fills in.
 LOST_REASON = "Other"
 CUSTOM_FIELDS_NOTE = "GoHighLevel custom fields"
+
+
+# The HTTP statuses Frappe gives a record it does not accept: a duplicate name, a failed validation.
+REJECTED_STATUSES = (409, 417)
+
+
+class Rejected(Exception):
+	"""Frappe CRM did not accept a record."""
 
 
 class GHL:
@@ -196,13 +209,24 @@ class Importer:
 		for contact_id in self.ghl.contact_ids():
 			contact = self.ghl.contact(contact_id)
 			self.phone_of_contact[contact_id] = contact.get("phone")
-			if opportunities.get(contact_id):
-				self.import_contact_with_deals(contact, opportunities[contact_id])
-			else:
-				self.import_lead(contact)
-			self.import_notes(contact_id)
-			self.import_opt_out(contact)
+			with self.listing_rejected(f"Contact {contact_id}, with its deals, notes, texts and calls"):
+				if opportunities.get(contact_id):
+					self.import_contact_with_deals(contact, opportunities[contact_id])
+				else:
+					self.import_lead(contact)
+			if contact_id in self.record_of_contact:
+				self.import_notes(contact_id)
+			with self.listing_rejected(f"Text opt-out of contact {contact_id}"):
+				self.import_opt_out(contact)
 		self.import_messages()
+
+	@contextmanager
+	def listing_rejected(self, what: str):
+		"""Lists what Frappe CRM rejects in the report, so the import carries on without it."""
+		try:
+			yield
+		except Rejected as error:
+			self.report.notes.append(f"Not moved: {what}. {error}")
 
 	# Pipelines
 
@@ -211,11 +235,12 @@ class Importer:
 			for position, stage in enumerate(pipeline["stages"], start=1):
 				status = f"{pipeline['name']}: {stage['name']}"[:140]
 				self.stage_status[stage["id"]] = status
-				self.frappe.ensure(
-					"CRM Deal Status",
-					status,
-					{"deal_status": status, "type": "Open" if position == 1 else "Ongoing", "position": 100 + position},
-				)
+				with self.listing_rejected(f"Pipeline stage {status}"):
+					self.frappe.ensure(
+						"CRM Deal Status",
+						status,
+						{"deal_status": status, "type": "Open" if position == 1 else "Ongoing", "position": 100 + position},
+					)
 
 	def deal_status(self, opportunity: dict) -> dict:
 		status = opportunity.get("status")
@@ -223,7 +248,10 @@ class Importer:
 			return {"status": "Won"}
 		if status in ("lost", "abandoned"):
 			return {"status": "Lost", "lost_reason": LOST_REASON, "lost_notes": f"Marked {status} in GoHighLevel"}
-		return {"status": self.stage_status[opportunity["pipelineStageId"]]}
+		stage = opportunity["pipelineStageId"]
+		if stage not in self.stage_status:
+			raise Rejected(f"GoHighLevel does not list its pipeline stage, {stage}")
+		return {"status": self.stage_status[stage]}
 
 	# People
 
@@ -286,31 +314,43 @@ class Importer:
 					"phone_nos": [{"phone": contact["phone"], "is_primary_mobile_no": 1}] if contact.get("phone") else [],
 				},
 			)
+		lead = self.frappe.find("CRM Lead", {"ghl_id": contact["id"]})
+		if lead:
+			self.report.notes.append(
+				f"Contact {contact['id']} now has an opportunity, but was imported earlier as lead {lead}. What was "
+				"imported then is still on the lead."
+			)
 		organization = self.organization(contact.get("companyName"))
 
 		# The texts and calls of a contact with several opportunities go on the most recently updated one.
 		latest = max(opportunities, key=lambda o: o.get("updatedAt") or "")
 		for opportunity in opportunities:
-			deal = self.frappe.find("CRM Deal", {"ghl_id": opportunity["id"]})
-			if deal:
-				self.report.skipped["deals"] += 1
-				self.after_record(contact, "CRM Deal", deal, opportunity.get("name"))
-			else:
-				deal = self.frappe.insert(
-					"CRM Deal",
-					{
-						"ghl_id": opportunity["id"],
-						"organization": organization,
-						"contacts": [{"contact": contact_name, "is_primary": 1}],
-						"deal_value": opportunity.get("monetaryValue") or 0,
-						"deal_owner": self.owner(opportunity.get("assignedTo") or contact.get("assignedTo")),
-						"source": self.source(contact),
-						**self.deal_status(opportunity),
-					},
-				)
-				self.after_record(contact, "CRM Deal", deal, opportunity.get("name"))
+			what = f"Deal {opportunity['id']} of contact {contact['id']}"
 			if opportunity is latest:
-				self.record_of_contact[contact["id"]] = ("CRM Deal", deal)
+				what += ", with the contact's notes, texts and calls"
+			with self.listing_rejected(what):
+				deal = self.import_deal(contact, contact_name, organization, opportunity)
+				if opportunity is latest:
+					self.record_of_contact[contact["id"]] = ("CRM Deal", deal)
+				self.after_record(contact, "CRM Deal", deal, opportunity.get("name"))
+
+	def import_deal(self, contact: dict, contact_name: str, organization: str | None, opportunity: dict) -> str:
+		deal = self.frappe.find("CRM Deal", {"ghl_id": opportunity["id"]})
+		if deal:
+			self.report.skipped["deals"] += 1
+			return deal
+		return self.frappe.insert(
+			"CRM Deal",
+			{
+				"ghl_id": opportunity["id"],
+				"organization": organization,
+				"contacts": [{"contact": contact_name, "is_primary": 1}],
+				"deal_value": opportunity.get("monetaryValue") or 0,
+				"deal_owner": self.owner(opportunity.get("assignedTo") or contact.get("assignedTo")),
+				"source": self.source(contact),
+				**self.deal_status(opportunity),
+			},
+		)
 
 	def organization(self, company: str | None) -> str | None:
 		company = (company or "").strip()
@@ -322,7 +362,8 @@ class Importer:
 	def after_record(self, contact: dict, doctype: str, name: str, title: str | None = None) -> None:
 		"""Tags and the custom-field note; safe to run again on a record that already has them."""
 		for tag in contact.get("tags") or []:
-			self.frappe.add_tag(doctype, name, tag)
+			with self.listing_rejected(f"Tag {tag} of contact {contact['id']}"):
+				self.frappe.add_tag(doctype, name, tag)
 		values = [
 			(self.field_names.get(f["id"], f["id"]), f.get("value"))
 			for f in contact.get("customFields") or []
@@ -333,13 +374,14 @@ class Importer:
 		note = {"title": CUSTOM_FIELDS_NOTE, "reference_doctype": doctype, "reference_docname": name}
 		if values and not self.frappe.find("FCRM Note", note):
 			rows = "".join(f"<li><strong>{escape(str(label))}</strong>: {escape(str(value))}</li>" for label, value in values)
-			self.frappe.insert(
-				"FCRM Note",
-				{
-					**note,
-					"content": f"<ul>{rows}</ul>",
-				},
-			)
+			with self.listing_rejected(f"Custom fields of contact {contact['id']}"):
+				self.frappe.insert(
+					"FCRM Note",
+					{
+						**note,
+						"content": f"<ul>{rows}</ul>",
+					},
+				)
 
 	def import_notes(self, contact_id: str) -> None:
 		doctype, name = self.record_of_contact[contact_id]
@@ -347,16 +389,17 @@ class Importer:
 			if self.frappe.find("FCRM Note", {"ghl_id": note["id"]}):
 				self.report.skipped["notes"] += 1
 				continue
-			self.frappe.insert(
-				"FCRM Note",
-				{
-					"ghl_id": note["id"],
-					"title": note.get("title") or f"GoHighLevel note, {note.get('dateAdded', '')[:10]}",
-					"content": note.get("body") or "",
-					"reference_doctype": doctype,
-					"reference_docname": name,
-				},
-			)
+			with self.listing_rejected(f"Note {note['id']} of contact {contact_id}"):
+				self.frappe.insert(
+					"FCRM Note",
+					{
+						"ghl_id": note["id"],
+						"title": note.get("title") or f"GoHighLevel note, {note.get('dateAdded', '')[:10]}",
+						"content": note.get("body") or "",
+						"reference_doctype": doctype,
+						"reference_docname": name,
+					},
+				)
 
 	def import_opt_out(self, contact: dict) -> None:
 		sms = (contact.get("dndSettings") or {}).get("SMS") or {}
@@ -371,10 +414,17 @@ class Importer:
 	def import_messages(self) -> None:
 		for message in self.ghl.messages("SMS"):
 			if message.get("messageType") in SMS_TYPES:
-				self.import_sms(message)
+				with self.listing_rejected(f"Text {message['id']}"):
+					self.import_sms(message)
 		for message in self.ghl.messages("Call"):
 			if message.get("messageType") in CALL_TYPES:
-				self.import_call(message)
+				with self.listing_rejected(f"Call {message['id']}"):
+					self.import_call(message)
+
+	def list_unknown_status(self, what: str, status: str | None, statuses: dict[str, str], saved: str) -> None:
+		if status not in statuses:
+			sent = f'the status "{status}"' if status else "no status"
+			self.report.notes.append(f"{what} has {sent} in GoHighLevel and is saved as {saved}.")
 
 	def target(self, message: dict) -> tuple[str, str] | None:
 		record = self.record_of_contact.get(message.get("contactId"))
@@ -410,6 +460,8 @@ class Importer:
 				"reference_name": record[1],
 			},
 		)
+		if not incoming:
+			self.list_unknown_status(f"Text {message['id']}", message.get("status"), SMS_STATUS, "Sent")
 		self.import_attachments(message["id"], name, attachments)
 
 	def import_attachments(self, message_id: str, name: str, attachments: list[str]) -> None:
@@ -425,7 +477,8 @@ class Importer:
 				continue
 			response = requests.get(url, timeout=60)
 			response.raise_for_status()
-			self.frappe.attach("SMS Message", name, file_name, response.content)
+			with self.listing_rejected(f"Picture {index + 1} of text {message_id}"):
+				self.frappe.attach("SMS Message", name, file_name, response.content)
 
 	def import_call(self, message: dict) -> None:
 		record = self.target(message)
@@ -454,6 +507,9 @@ class Importer:
 				"reference_docname": record[1],
 			},
 		)
+		self.list_unknown_status(f"Call {message['id']}", meta.get("callStatus"), CALL_STATUS, "Completed")
+		if meta.get("callDuration") is None:
+			self.report.notes.append(f"Call {message['id']} has no length in GoHighLevel and is saved as 0 seconds.")
 
 
 def iso_to_frappe(value: str, timezone: ZoneInfo) -> str:

@@ -17,3 +17,15 @@ override_whitelisted_methods = {
 	"crm.api.activities.get_activities": "adm_crm.sms.activities.get_activities",
 }
 
+# Links the GoHighLevel Import screen from Frappe CRM's app menu. Frappe CRM adds it to its settings on migrate.
+# It draws only its own items as standard ones, so this one is a plain link.
+standard_dropdown_items = [
+	{
+		"name1": "gohighlevel_import",
+		"label": "GoHighLevel Import",
+		"type": "Route",
+		"icon": "download",
+		"route": "/desk/gohighlevel-import",
+		"is_standard": 0,
+	},
+]

@@ -17,8 +17,9 @@ What moves, in this order:
 Every record created keeps its GoHighLevel ID (ghl_id, or external_id on texts, ghl-<id> on calls), so
 an import can be run again: what is already in Frappe CRM is skipped.
 
-A record Frappe CRM rejects is left out and listed in the report, and the import carries on. Any other error,
-such as a refused token or a service that does not answer, stops it.
+A record Frappe CRM rejects, or a contact, user or picture GoHighLevel no longer has, is left out and listed in
+the report, and the import carries on. Any other error, such as a refused token or a service that does not
+answer, stops it.
 
 API reference: https://github.com/GoHighLevel/highlevel-api-docs (apps/*.json), base URL
 https://services.leadconnectorhq.com. The token is a Private Integration token of the location with
@@ -85,6 +86,16 @@ class Rejected(Exception):
 	"""Frappe CRM did not accept a record."""
 
 
+# How GoHighLevel answers for one contact or user it does not have. A list refused with these is a real error.
+MISSING_STATUSES = (400, 404, 422)
+# How a file store answers for a picture that was deleted or whose link expired.
+MISSING_PICTURE_STATUSES = (403, 404, 410)
+
+
+class Missing(Exception):
+	"""GoHighLevel no longer has something it refers to."""
+
+
 class GHL:
 	def __init__(self, token: str, location_id: str):
 		self.location_id = location_id
@@ -103,6 +114,15 @@ class GHL:
 			return response.json()
 		raise RuntimeError(f"GoHighLevel kept answering 429 for {path}")
 
+	def one(self, path: str) -> dict:
+		"""Reads one contact or user, or what belongs to it."""
+		try:
+			return self.request("GET", path)
+		except requests.HTTPError as error:
+			if error.response.status_code not in MISSING_STATUSES:
+				raise
+			raise Missing(f"GoHighLevel did not return it (status {error.response.status_code})") from error
+
 	def pipelines(self) -> list[dict]:
 		return self.request("GET", "/opportunities/pipelines", params={"locationId": self.location_id})["pipelines"]
 
@@ -111,7 +131,7 @@ class GHL:
 		return {f["id"]: f["name"] for f in data["customFields"]}
 
 	def user_email(self, user_id: str) -> str | None:
-		return self.request("GET", f"/users/{user_id}").get("email")
+		return self.one(f"/users/{user_id}").get("email")
 
 	def contact_ids(self):
 		page = 1
@@ -128,10 +148,10 @@ class GHL:
 			page += 1
 
 	def contact(self, contact_id: str) -> dict:
-		return self.request("GET", f"/contacts/{contact_id}")["contact"]
+		return self.one(f"/contacts/{contact_id}")["contact"]
 
 	def notes(self, contact_id: str) -> list[dict]:
-		return self.request("GET", f"/contacts/{contact_id}/notes")["notes"]
+		return self.one(f"/contacts/{contact_id}/notes")["notes"]
 
 	def opportunities(self):
 		page = 1
@@ -208,25 +228,26 @@ class Importer:
 		for opportunity in self.ghl.opportunities():
 			opportunities[opportunity["contactId"]].append(opportunity)
 		for contact_id in self.ghl.contact_ids():
-			contact = self.ghl.contact(contact_id)
-			self.phone_of_contact[contact_id] = contact.get("phone")
-			with self.listing_rejected(f"Contact {contact_id}, with its deals, notes, texts and calls"):
+			with self.listing_not_moved(f"Contact {contact_id}, with its deals, notes, texts and calls"):
+				contact = self.ghl.contact(contact_id)
+				self.phone_of_contact[contact_id] = contact.get("phone")
+				with self.listing_not_moved(f"Text opt-out of contact {contact_id}"):
+					self.import_opt_out(contact)
 				if opportunities.get(contact_id):
 					self.import_contact_with_deals(contact, opportunities[contact_id])
 				else:
 					self.import_lead(contact)
 			if contact_id in self.record_of_contact:
-				self.import_notes(contact_id)
-			with self.listing_rejected(f"Text opt-out of contact {contact_id}"):
-				self.import_opt_out(contact)
+				with self.listing_not_moved(f"Notes of contact {contact_id}"):
+					self.import_notes(contact_id)
 		self.import_messages()
 
 	@contextmanager
-	def listing_rejected(self, what: str):
-		"""Lists what Frappe CRM rejects in the report, so the import carries on without it."""
+	def listing_not_moved(self, what: str):
+		"""Lists what Frappe CRM rejects or GoHighLevel no longer has, so the import carries on without it."""
 		try:
 			yield
-		except Rejected as error:
+		except (Rejected, Missing) as error:
 			self.report.notes.append(f"Not moved: {what}. {error}")
 
 	# Pipelines
@@ -236,7 +257,7 @@ class Importer:
 			for position, stage in enumerate(pipeline["stages"], start=1):
 				status = f"{pipeline['name']}: {stage['name']}"[:140]
 				self.stage_status[stage["id"]] = status
-				with self.listing_rejected(f"Pipeline stage {status}"):
+				with self.listing_not_moved(f"Pipeline stage {status}"):
 					self.frappe.ensure(
 						"CRM Deal Status",
 						status,
@@ -261,11 +282,13 @@ class Importer:
 		if not ghl_user_id:
 			return None
 		if ghl_user_id not in self.users:
-			email = self.ghl.user_email(ghl_user_id)
-			user = email and self.frappe.find("User", {"name": email})
-			if email and not user:
-				self.report.notes.append(f"GoHighLevel user {email} has no Frappe CRM user; their records have no owner.")
-			self.users[ghl_user_id] = user
+			self.users[ghl_user_id] = None
+			with self.listing_not_moved(f"Owner {ghl_user_id}; their records have no owner"):
+				email = self.ghl.user_email(ghl_user_id)
+				user = email and self.frappe.find("User", {"name": email})
+				if email and not user:
+					self.report.notes.append(f"GoHighLevel user {email} has no Frappe CRM user; their records have no owner.")
+				self.users[ghl_user_id] = user
 		return self.users[ghl_user_id]
 
 	def source(self, contact: dict) -> str | None:
@@ -329,7 +352,7 @@ class Importer:
 			what = f"Deal {opportunity['id']} of contact {contact['id']}"
 			if opportunity is latest:
 				what += ", with the contact's notes, texts and calls"
-			with self.listing_rejected(what):
+			with self.listing_not_moved(what):
 				deal = self.import_deal(contact, contact_name, organization, opportunity)
 				if opportunity is latest:
 					self.record_of_contact[contact["id"]] = ("CRM Deal", deal)
@@ -363,7 +386,7 @@ class Importer:
 	def after_record(self, contact: dict, doctype: str, name: str, title: str | None = None) -> None:
 		"""Tags and the custom-field note; safe to run again on a record that already has them."""
 		for tag in contact.get("tags") or []:
-			with self.listing_rejected(f"Tag {tag} of contact {contact['id']}"):
+			with self.listing_not_moved(f"Tag {tag} of contact {contact['id']}"):
 				self.frappe.add_tag(doctype, name, tag)
 		values = [
 			(self.field_names.get(f["id"], f["id"]), f.get("value"))
@@ -375,7 +398,7 @@ class Importer:
 		note = {"title": CUSTOM_FIELDS_NOTE, "reference_doctype": doctype, "reference_docname": name}
 		if values and not self.frappe.find("FCRM Note", note):
 			rows = "".join(f"<li><strong>{escape(str(label))}</strong>: {escape(str(value))}</li>" for label, value in values)
-			with self.listing_rejected(f"Custom fields of contact {contact['id']}"):
+			with self.listing_not_moved(f"Custom fields of contact {contact['id']}"):
 				self.frappe.insert(
 					"FCRM Note",
 					{
@@ -390,7 +413,7 @@ class Importer:
 			if self.frappe.find("FCRM Note", {"ghl_id": note["id"]}):
 				self.report.skipped["notes"] += 1
 				continue
-			with self.listing_rejected(f"Note {note['id']} of contact {contact_id}"):
+			with self.listing_not_moved(f"Note {note['id']} of contact {contact_id}"):
 				self.frappe.insert(
 					"FCRM Note",
 					{
@@ -416,11 +439,11 @@ class Importer:
 	def import_messages(self) -> None:
 		for message in self.ghl.messages("SMS"):
 			if message.get("messageType") in SMS_TYPES:
-				with self.listing_rejected(f"Text {message['id']}"):
+				with self.listing_not_moved(f"Text {message['id']}"):
 					self.import_sms(message)
 		for message in self.ghl.messages("Call"):
 			if message.get("messageType") in CALL_TYPES:
-				with self.listing_rejected(f"Call {message['id']}"):
+				with self.listing_not_moved(f"Call {message['id']}"):
 					self.import_call(message)
 		if self.messages_left:
 			self.report.notes.append(
@@ -481,9 +504,11 @@ class Importer:
 			if self.frappe.dry_run:
 				self.frappe.attach("SMS Message", name, file_name, b"")
 				continue
-			response = requests.get(url, timeout=60)
-			response.raise_for_status()
-			with self.listing_rejected(f"Picture {index + 1} of text {message_id}"):
+			with self.listing_not_moved(f"Picture {index + 1} of text {message_id}"):
+				response = requests.get(url, timeout=60)
+				if response.status_code in MISSING_PICTURE_STATUSES:
+					raise Missing(f"GoHighLevel did not return it (status {response.status_code})")
+				response.raise_for_status()
 				self.frappe.attach("SMS Message", name, file_name, response.content)
 
 	def import_call(self, message: dict) -> None:

@@ -2,6 +2,7 @@ import base64
 from unittest.mock import Mock, patch
 
 import frappe
+import requests
 from bs4 import BeautifulSoup
 from crm.fcrm.doctype.crm_lead.crm_lead import CRMLead
 from frappe.core.doctype.file.file import File
@@ -54,6 +55,7 @@ class FakeGHL:
 			},
 		}
 		self.note = "Called back"
+		self.refused = {}  # path -> the status it is refused with
 		self.opportunities = [
 			{
 				"id": "ghltest-deal",
@@ -87,6 +89,8 @@ class FakeGHL:
 		]
 
 	def request(self, method: str, path: str, version: str = "", params: dict | None = None, **kwargs) -> dict:
+		if path in self.refused:
+			raise requests.HTTPError("refused", response=Mock(status_code=self.refused[path]))
 		if path == "/opportunities/pipelines":
 			return {"pipelines": [{"name": "Ghltest Sales", "stages": [{"id": "stage-1", "name": "New"}]}]}
 		if path.endswith("/customFields"):
@@ -285,6 +289,36 @@ class TestGoHighLevelImport(IntegrationTestCase):
 			self.assertIn("ghltest-deal", self.needs_a_look(settings))
 			self.assertIn("stage-gone", self.needs_a_look(settings))
 		self.assertEqual(self.counts(), {**dict.fromkeys(IMPORTED, 1), "CRM Deal": 0, "CRM Call Log": 0})
+
+	def test_records_of_a_deleted_user_move_without_an_owner(self):
+		self.ghl.refused["/users/ghltest-user"] = 400
+		settings = self.run_import()
+		self.assertEqual(settings.status, "Finished")
+		self.assertIn("ghltest-user", self.needs_a_look(settings))
+		self.assertEqual(self.counts(), dict.fromkeys(IMPORTED, 1))
+
+	def test_missing_picture_is_listed_and_the_rest_moves(self):
+		self.download.return_value = Mock(status_code=404)
+		settings = self.run_import()
+		self.assertEqual(settings.status, "Finished")
+		self.assertIn("ghltest-text", self.needs_a_look(settings))
+		self.assertEqual(self.counts(), {**dict.fromkeys(IMPORTED, 1), "File": 0})
+
+	def test_contact_deleted_during_the_run_is_listed_and_the_rest_moves(self):
+		self.ghl.refused["/contacts/ghltest-lead"] = 400
+		settings = self.run_import()
+		self.assertEqual(settings.status, "Finished")
+		self.assertIn("ghltest-lead", self.needs_a_look(settings))
+		counts = self.counts()
+		self.assertEqual((counts["CRM Lead"], counts["CRM Deal"], counts["CRM Call Log"]), (0, 1, 1))
+
+	def test_refused_token_or_location_stops_the_run(self):
+		for path, status in {"/users/ghltest-user": 401, "/contacts/search": 400}.items():
+			with self.subTest(path=path):
+				self.ghl.refused = {path: status}
+				with self.assertRaises(requests.HTTPError):
+					self.run_import()
+				self.assertEqual(frappe.db.get_single_value(screen.DOCTYPE, "status"), "Failed")
 
 	def test_site_in_maintenance_stops_the_run(self):
 		with patch.object(CRMLead, "validate", side_effect=frappe.InReadOnlyMode("maintenance")):

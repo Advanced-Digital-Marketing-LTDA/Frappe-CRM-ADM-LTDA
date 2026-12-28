@@ -56,7 +56,7 @@ In the business's site, open the CRM's app menu and choose **GoHighLevel Import*
 - **Dry Run** reads GoHighLevel and reports the counts without writing to the CRM.
 - **Import** moves the data. Running it again skips what is already imported, so a run stopped by an error or a redeploy continues where it left off.
 
-A record the CRM rejects, such as a contact with an invalid email, is left out and listed under **Needs a look** in the report, and the import carries on. Correct it in GoHighLevel and run the import again to move it. The same list names texts and calls whose GoHighLevel status or length is missing or unknown, and leads that have since become deals.
+A record the CRM rejects, such as a contact with an invalid email, is left out and listed under **Needs a look** in the report, and the import carries on. Correct it in GoHighLevel and run the import again to move it. Contacts, users and pictures that GoHighLevel no longer has are listed there too: a deleted user's records move without an owner, and a text moves without its deleted picture. The same list names texts and calls whose GoHighLevel status or length is missing or unknown, and leads that have since become deals.
 
 The import runs in the background. The report lists what moved and what stays in GoHighLevel, and each run's report stays attached to the screen as a private file. Set the site's time zone first (Desk, System Settings): texts and calls are saved in it. All sites share one worker for long jobs, so other long jobs wait while an import runs.
 

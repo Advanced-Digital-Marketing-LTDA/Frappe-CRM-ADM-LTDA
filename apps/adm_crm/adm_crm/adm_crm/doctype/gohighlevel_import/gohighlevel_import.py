@@ -128,8 +128,8 @@ def run(dry_run: bool) -> None:
 	settings.db_set("status", "Running", notify=True, commit=True)
 	report = Report(settings.business_name)
 	records = SiteRecords(dry_run)
-	ghl = GHL(settings.get_password("token"), settings.location_id)
 	try:
+		ghl = GHL(settings.get_password("token"), settings.location_id)
 		Importer(ghl, records, report, ZoneInfo(get_system_timezone()), settings.business_number).run()
 	except Exception as error:
 		frappe.db.rollback()

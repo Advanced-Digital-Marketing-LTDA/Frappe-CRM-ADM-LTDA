@@ -199,6 +199,7 @@ class Importer:
 		self.field_names: dict[str, str] = {}
 		self.record_of_contact: dict[str, tuple[str, str]] = {}
 		self.phone_of_contact: dict[str, str] = {}
+		self.messages_left = 0  # texts and calls whose contact has no record to go on
 
 	def run(self) -> None:
 		self.field_names = self.ghl.custom_fields()
@@ -395,6 +396,7 @@ class Importer:
 					{
 						"ghl_id": note["id"],
 						"title": note.get("title") or f"GoHighLevel note, {note.get('dateAdded', '')[:10]}",
+						# Formatted text. Frappe removes scripts from it when the note is saved.
 						"content": note.get("body") or "",
 						"reference_doctype": doctype,
 						"reference_docname": name,
@@ -420,6 +422,10 @@ class Importer:
 			if message.get("messageType") in CALL_TYPES:
 				with self.listing_rejected(f"Call {message['id']}"):
 					self.import_call(message)
+		if self.messages_left:
+			self.report.notes.append(
+				f"Texts and calls not moved: {self.messages_left}. Their contact or its latest deal was not moved."
+			)
 
 	def list_unknown_status(self, what: str, status: str | None, statuses: dict[str, str], saved: str) -> None:
 		if status not in statuses:
@@ -429,7 +435,7 @@ class Importer:
 	def target(self, message: dict) -> tuple[str, str] | None:
 		record = self.record_of_contact.get(message.get("contactId"))
 		if not record:
-			self.report.skipped["messages of contacts not imported"] += 1
+			self.messages_left += 1
 		return record
 
 	def import_sms(self, message: dict) -> None:

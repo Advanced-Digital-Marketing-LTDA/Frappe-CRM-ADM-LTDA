@@ -53,6 +53,7 @@ class FakeGHL:
 				"assignedTo": "ghltest-user",
 			},
 		}
+		self.note = "Called back"
 		self.opportunities = [
 			{
 				"id": "ghltest-deal",
@@ -100,7 +101,7 @@ class FakeGHL:
 			return {"messages": self.texts if params["channel"] == "SMS" else self.calls}
 		if path.endswith("/notes"):
 			contact_id = path.split("/")[2]
-			return {"notes": [{"id": f"{contact_id}-note", "body": "Called back", "dateAdded": "2026-01-02T00:00:00Z"}]}
+			return {"notes": [{"id": f"{contact_id}-note", "body": self.note, "dateAdded": "2026-01-02T00:00:00Z"}]}
 		return {"contact": self.contacts[path.split("/")[2]]}
 
 
@@ -194,6 +195,21 @@ class TestGoHighLevelImport(IntegrationTestCase):
 		self.assertIn(value, content.get_text())
 		self.assertIsNone(content.find("img"))
 
+	def test_scripts_in_a_note_do_not_reach_the_crm(self):
+		self.ghl.note = '<p>Call <b>Lena</b></p><img src="x" onerror="alert(1)"><script>alert(2)</script>'
+		self.run_import()
+		content = BeautifulSoup(frappe.db.get_value("FCRM Note", {"ghl_id": "ghltest-lead-note"}, "content"), "html.parser")
+		self.assertEqual(content.b.get_text(), "Lena")
+		self.assertIsNone(content.find("script"))
+		self.assertNotIn("onerror", content.img.attrs)
+
+	def test_unreadable_token_is_shown_as_the_error(self):
+		with patch.object(screen.GoHighLevelImport, "get_password", side_effect=frappe.ValidationError("key changed")):
+			with self.assertRaises(frappe.ValidationError):
+				self.run_import()
+		settings = frappe.get_doc(screen.DOCTYPE)
+		self.assertEqual((settings.status, settings.error), ("Failed", "key changed"))
+
 	def test_running_again_adds_nothing(self):
 		self.run_import()
 		before = self.counts()
@@ -238,6 +254,7 @@ class TestGoHighLevelImport(IntegrationTestCase):
 		self.assertEqual((settings.status, settings.error), ("Finished", None))
 		self.assertIn("ghltest-lead", self.needs_a_look(settings))
 		self.assertNotIn("CRM Lead: 1", settings.report)
+		self.assertIn("not moved: 1", self.needs_a_look(settings))
 		counts = self.counts()
 		self.assertEqual((counts["CRM Lead"], counts["SMS Message"]), (0, 0))
 		self.assertEqual((counts["CRM Deal"], counts["CRM Call Log"], counts["SMS Opt Out"]), (1, 1, 1))

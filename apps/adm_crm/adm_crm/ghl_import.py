@@ -31,6 +31,7 @@ import time
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from datetime import datetime
+from html import escape
 from pathlib import Path
 from urllib.parse import urlparse
 from zoneinfo import ZoneInfo
@@ -331,7 +332,7 @@ class Importer:
 			values.insert(0, ("Opportunity name", title))
 		note = {"title": CUSTOM_FIELDS_NOTE, "reference_doctype": doctype, "reference_docname": name}
 		if values and not self.frappe.find("FCRM Note", note):
-			rows = "".join(f"<li><strong>{label}</strong>: {value}</li>" for label, value in values)
+			rows = "".join(f"<li><strong>{escape(str(label))}</strong>: {escape(str(value))}</li>" for label, value in values)
 			self.frappe.insert(
 				"FCRM Note",
 				{

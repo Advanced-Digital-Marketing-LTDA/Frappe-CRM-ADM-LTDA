@@ -2,6 +2,7 @@ import base64
 from unittest.mock import Mock, patch
 
 import frappe
+from bs4 import BeautifulSoup
 from frappe.desk.doctype.tag.tag import DocTags
 from frappe.tests import IntegrationTestCase
 
@@ -178,6 +179,16 @@ class TestGoHighLevelImport(IntegrationTestCase):
 		call = frappe.get_doc("CRM Call Log", "ghl-ghltest-call")
 		self.assertEqual((call.reference_docname, call.status, call.type), (deal.name, "Busy", "Outgoing"))
 		self.assertEqual((call.get("from"), call.to), (BUSINESS_NUMBER, DEAL_PHONE))
+
+	def test_custom_field_values_are_kept_as_text(self):
+		value = '<img src="x" onerror="alert(1)"> & <b>gate</b>'
+		self.ghl.contacts["ghltest-lead"]["customFields"][0]["value"] = value
+		self.run_import()
+		lead = frappe.db.get_value("CRM Lead", {"ghl_id": "ghltest-lead"})
+		note = {"reference_docname": lead, "title": ghl_import.CUSTOM_FIELDS_NOTE}
+		content = BeautifulSoup(frappe.db.get_value("FCRM Note", note, "content"), "html.parser")
+		self.assertIn(value, content.get_text())
+		self.assertIsNone(content.find("img"))
 
 	def test_running_again_adds_nothing(self):
 		self.run_import()

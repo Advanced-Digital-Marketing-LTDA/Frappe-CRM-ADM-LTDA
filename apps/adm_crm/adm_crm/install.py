@@ -2,7 +2,6 @@
 so a deploy brings an existing site up to date."""
 
 import frappe
-from crm.fcrm.doctype.fcrm_settings.fcrm_settings import after_migrate as sync_app_menu
 from frappe.custom.doctype.custom_field.custom_field import create_custom_fields
 
 # Frappe CRM form script class (named after the doctype without spaces) that adds a "Text" button to the
@@ -72,6 +71,8 @@ CUSTOM_FIELDS = {
 
 
 def after_install():
+	from crm.fcrm.doctype.fcrm_settings.fcrm_settings import after_migrate as sync_app_menu
+
 	after_migrate()
 	# On later deploys Frappe CRM does this itself, on migrate.
 	sync_app_menu()

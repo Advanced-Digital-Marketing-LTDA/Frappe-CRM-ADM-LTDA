@@ -159,6 +159,11 @@ class TestGoHighLevelImport(IntegrationTestCase):
 	def needs_a_look(self, settings) -> str:
 		return settings.report.partition("## Needs a look")[2]
 
+	def assert_listed_and_finished(self, what: str) -> None:
+		settings = self.run_import()
+		self.assertEqual(settings.status, "Finished")
+		self.assertIn(what, self.needs_a_look(settings))
+
 	def reports(self) -> list:
 		return frappe.get_all("File", {"attached_to_doctype": screen.DOCTYPE}, ["name", "is_private"])
 
@@ -276,9 +281,7 @@ class TestGoHighLevelImport(IntegrationTestCase):
 			validate(file)
 
 		with patch.object(File, "validate", reject_pictures):
-			settings = self.run_import()
-		self.assertEqual(settings.status, "Finished")
-		self.assertIn("ghltest-text", self.needs_a_look(settings))
+			self.assert_listed_and_finished("ghltest-text")
 		self.assertEqual(self.counts(), {**dict.fromkeys(IMPORTED, 1), "File": 0})
 
 	def test_deal_in_an_unlisted_stage_is_listed_and_the_rest_moves(self):
@@ -292,23 +295,17 @@ class TestGoHighLevelImport(IntegrationTestCase):
 
 	def test_records_of_a_deleted_user_move_without_an_owner(self):
 		self.ghl.refused["/users/ghltest-user"] = 400
-		settings = self.run_import()
-		self.assertEqual(settings.status, "Finished")
-		self.assertIn("ghltest-user", self.needs_a_look(settings))
+		self.assert_listed_and_finished("ghltest-user")
 		self.assertEqual(self.counts(), dict.fromkeys(IMPORTED, 1))
 
 	def test_missing_picture_is_listed_and_the_rest_moves(self):
 		self.download.return_value = Mock(status_code=404)
-		settings = self.run_import()
-		self.assertEqual(settings.status, "Finished")
-		self.assertIn("ghltest-text", self.needs_a_look(settings))
+		self.assert_listed_and_finished("ghltest-text")
 		self.assertEqual(self.counts(), {**dict.fromkeys(IMPORTED, 1), "File": 0})
 
 	def test_contact_deleted_during_the_run_is_listed_and_the_rest_moves(self):
 		self.ghl.refused["/contacts/ghltest-lead"] = 400
-		settings = self.run_import()
-		self.assertEqual(settings.status, "Finished")
-		self.assertIn("ghltest-lead", self.needs_a_look(settings))
+		self.assert_listed_and_finished("ghltest-lead")
 		counts = self.counts()
 		self.assertEqual((counts["CRM Lead"], counts["CRM Deal"], counts["CRM Call Log"]), (0, 1, 1))
 

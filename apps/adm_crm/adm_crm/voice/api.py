@@ -9,12 +9,16 @@ import frappe
 from crm.integrations.twilio.api import create_call_log
 from crm.integrations.twilio.twilio_handler import Twilio, TwilioCallDetails
 from frappe import _
-from frappe.utils import now_datetime
+from frappe.utils import now_datetime, validate_phone_number
 from twilio.twiml.voice_response import Dial, VoiceResponse
 from werkzeug.wrappers import Response
 
 from adm_crm import twilio_account
 from adm_crm.phone import to_e164
+
+# A caller who hides their number arrives as a word such as "anonymous", which a call log does not accept as a
+# number. They are logged under the number Twilio used for them before: ANONYMOUS typed on a phone's keys.
+WITHHELD_NUMBER = "+266696687"
 
 
 @frappe.whitelist(allow_guest=True, methods=["POST"])
@@ -22,8 +26,11 @@ def incoming() -> Response:
 	"""Twilio "A call comes in" webhook for the business numbers."""
 	args = twilio_account.validate_webhook()
 	forward_to = sas_number(args.To)
-	call_log = create_call_log(TwilioCallDetails(args))
-	frappe.db.set_value("CRM Call Log", call_log.name, "forwarded_to", forward_to)
+	# Twilio can send the same call again; it is already logged then.
+	if not frappe.db.exists("CRM Call Log", args.CallSid):
+		caller = args.From if validate_phone_number(args.From) else WITHHELD_NUMBER
+		create_call_log(TwilioCallDetails(args, call_from=caller))
+	frappe.db.set_value("CRM Call Log", args.CallSid, "forwarded_to", forward_to)
 
 	settings = frappe.get_cached_doc("ADM Phone Settings")
 	twilio = Twilio.connect()

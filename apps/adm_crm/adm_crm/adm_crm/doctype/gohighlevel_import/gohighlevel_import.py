@@ -59,14 +59,18 @@ class LoggedReport(Report):
 			frappe.db.commit()
 
 
-# The column that holds the value in a contact's tables of emails and phone numbers.
-TABLE_VALUE = {"email_ids": "email_id", "phone_nos": "phone"}
+# In a contact's tables of emails and phone numbers: the column that holds the value, and those that mark it.
+TABLE_COLUMNS = {
+	"email_ids": ("email_id", {"is_primary": "primary"}),
+	"phone_nos": ("phone", {"is_primary_mobile_no": "primary mobile", "is_primary_phone": "primary phone"}),
+}
 
 
 def as_text(doc: Document, fieldname: str) -> str:
 	value = doc.get(fieldname)
-	if fieldname in TABLE_VALUE:
-		return ", ".join(row.get(TABLE_VALUE[fieldname]) for row in value)
+	if fieldname in TABLE_COLUMNS:
+		column, marks = TABLE_COLUMNS[fieldname]
+		return "; ".join(", ".join([row.get(column), *(marks[m] for m in marks if row.get(m))]) for row in value)
 	return cstr(cast(doc.meta.get_field(fieldname).fieldtype, value)).strip()
 
 

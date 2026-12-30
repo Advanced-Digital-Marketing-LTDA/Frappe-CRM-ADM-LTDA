@@ -14,7 +14,7 @@ ROUNDS = 6
 USER = "ghltest-owner@example.com"
 FIELDS = {
 	"CRM Lead": ["first_name", "last_name", "email", "mobile_no", "organization", "website", "source", "lead_owner"],
-	"Contact": ["first_name", "last_name", "company_name", "email_id", "mobile_no"],
+	"Contact": ["first_name", "last_name", "company_name", "email_id", "mobile_no", "phone"],
 	"CRM Deal": ["organization", "deal_value", "status", "lost_reason", "lost_notes", "deal_owner", "source"],
 	"FCRM Note": ["title", "content"],
 }
@@ -123,7 +123,10 @@ class TestGoHighLevelUpdate(IntegrationTestCase):
 		for name in self.names("Contact"):
 			contact = frappe.get_doc("Contact", name)
 			contact.update({"first_name": person() + "x"})
-			contact.append("phone_nos", {"phone": phone()})
+			for row in contact.phone_nos:
+				row.update({flag: random.randint(0, 1) for flag in ("is_primary_mobile_no", "is_primary_phone")})
+			if random.random() < 0.5:
+				contact.append("phone_nos", {"phone": phone()})
 			contact.save()
 		frappe.db.commit()
 
@@ -141,7 +144,10 @@ class TestGoHighLevelUpdate(IntegrationTestCase):
 		"""The imported records by name."""
 		return {
 			(doctype, name): [doc.get(field) or "" for field in FIELDS[doctype]]
-			+ [[row.phone for row in doc.get("phone_nos") or []], [row.email_id for row in doc.get("email_ids") or []]]
+			+ [
+				[(row.phone, row.is_primary_mobile_no, row.is_primary_phone) for row in doc.get("phone_nos") or []],
+				[(row.email_id, row.is_primary) for row in doc.get("email_ids") or []],
+			]
 			for doctype in FIELDS
 			for name in self.names(doctype)
 			for doc in [frappe.get_doc(doctype, name)]
@@ -172,7 +178,11 @@ class TestGoHighLevelUpdate(IntegrationTestCase):
 		"""Two states of a location per round. A failing test's traceback shows both."""
 		for _number in range(ROUNDS):
 			self.delete_imported()
-			yield random_location(), random_location()
+			before, after = random_location(), random_location()
+			for contact_id, contact in after["contacts"].items():
+				if random.random() < 0.5:
+					contact.update({key: before["contacts"][contact_id][key] for key in ("email", "phone")})
+			yield before, after
 
 	def test_an_update_gives_what_a_first_import_would(self):
 		for before, after in self.rounds():

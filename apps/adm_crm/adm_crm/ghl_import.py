@@ -15,7 +15,8 @@ What moves, in this order:
   SMS do-not-disturb     -> SMS Opt Out
 
 Every record created keeps its GoHighLevel ID (ghl_id, or external_id on texts, ghl-<id> on calls), so
-an import can be run again: what is already in Frappe CRM is skipped.
+an import can be run again. What is already in Frappe CRM is skipped or, with update, made to match GoHighLevel
+again: leads, contacts, deals and notes, but not texts and calls, which do not change. No record is deleted.
 
 A record Frappe CRM rejects, or a contact, user or picture GoHighLevel no longer has, is left out and listed in
 the report, and the import carries on. Any other error, such as a refused token or a service that does not
@@ -27,8 +28,8 @@ these scopes: contacts.readonly, opportunities.readonly, conversations.readonly,
 conversations/message.readonly, locations.readonly, locations/customFields.readonly, users.readonly.
 
 The Importer writes through the object it is given as `frappe`, which has the methods find, insert, ensure,
-attach and add_tag and the attributes dry_run and created. Its writes raise Rejected for a record the CRM
-does not accept. The script's writes over Frappe's REST API and the
+attach and add_tag and the attributes dry_run and created. To update, it also has the method update. Its writes
+raise Rejected for a record the CRM does not accept. The script's writes over Frappe's REST API and the
 screen's writes from inside the site. This module does not import Frappe, so the script runs without it.
 """
 
@@ -182,13 +183,21 @@ class GHL:
 @dataclass
 class Report:
 	business: str
+	update: bool = False
 	notes: list[str] = field(default_factory=list)
 	skipped: Counter = field(default_factory=Counter)
+	updated: Counter = field(default_factory=Counter)
+
+	def not_moved(self, message: str) -> None:
+		self.notes.append(f"Not moved: {message}")
 
 	def render(self, created: Counter) -> str:
 		lines = [f"# GoHighLevel import: {self.business}", "", "## Created in Frappe CRM", ""]
 		lines += [f"- {doctype}: {count}" for doctype, count in sorted(created.items())] or ["- nothing"]
-		lines += ["", "## Already in Frappe CRM, skipped", ""]
+		if self.update:
+			lines += ["", "## Updated in Frappe CRM", ""]
+			lines += [f"- {what}: {count}" for what, count in sorted(self.updated.items())] or ["- nothing"]
+		lines += ["", f"## Already in Frappe CRM, {'unchanged' if self.update else 'skipped'}", ""]
 		lines += [f"- {what}: {count}" for what, count in sorted(self.skipped.items())] or ["- nothing"]
 		lines += [
 			"",
@@ -248,7 +257,13 @@ class Importer:
 		try:
 			yield
 		except (Rejected, Missing) as error:
-			self.report.notes.append(f"Not moved: {what}. {error}")
+			self.report.not_moved(f"{what}. {error}")
+
+	def already_imported(self, what: str, doctype: str, name: str, values) -> None:
+		"""Skips a record or, with update, makes it match GoHighLevel. values returns its fields."""
+		with self.listing_not_moved(f"Changes to {doctype} {name}"):
+			changed = self.report.update and self.frappe.update(doctype, name, values())
+			(self.report.updated if changed else self.report.skipped)[what] += 1
 
 	# Pipelines
 
@@ -267,13 +282,13 @@ class Importer:
 	def deal_status(self, opportunity: dict) -> dict:
 		status = opportunity.get("status")
 		if status == "won":
-			return {"status": "Won"}
+			return {"status": "Won", "lost_reason": None, "lost_notes": None}
 		if status in ("lost", "abandoned"):
 			return {"status": "Lost", "lost_reason": LOST_REASON, "lost_notes": f"Marked {status} in GoHighLevel"}
 		stage = opportunity["pipelineStageId"]
 		if stage not in self.stage_status:
 			raise Rejected(f"GoHighLevel does not list its pipeline stage, {stage}")
-		return {"status": self.stage_status[stage]}
+		return {"status": self.stage_status[stage], "lost_reason": None, "lost_notes": None}
 
 	# People
 
@@ -283,13 +298,19 @@ class Importer:
 			return None
 		if ghl_user_id not in self.users:
 			self.users[ghl_user_id] = None
-			with self.listing_not_moved(f"Owner {ghl_user_id}; their records have no owner"):
+			outcome = "new records have no owner and existing ones keep theirs" if self.report.update else "their records have no owner"
+			with self.listing_not_moved(f"Owner {ghl_user_id}; {outcome}"):
 				email = self.ghl.user_email(ghl_user_id)
 				user = email and self.frappe.find("User", {"name": email})
 				if email and not user:
-					self.report.notes.append(f"GoHighLevel user {email} has no Frappe CRM user; their records have no owner.")
+					self.report.notes.append(f"GoHighLevel user {email} has no Frappe CRM user; {outcome}.")
 				self.users[ghl_user_id] = user
 		return self.users[ghl_user_id]
+
+	def owner_field(self, fieldname: str, ghl_user_id: str | None) -> dict:
+		"""Empty if the GoHighLevel user has no Frappe CRM user, so an update leaves the record's owner as it is."""
+		owner = self.owner(ghl_user_id)
+		return {} if ghl_user_id and not owner else {fieldname: owner}
 
 	def source(self, contact: dict) -> str | None:
 		source = (contact.get("source") or "").strip()[:140]
@@ -300,44 +321,47 @@ class Importer:
 	def import_lead(self, contact: dict) -> None:
 		existing = self.frappe.find("CRM Lead", {"ghl_id": contact["id"]})
 		if existing:
-			self.report.skipped["leads"] += 1
+			self.already_imported("leads", "CRM Lead", existing, lambda: self.lead_values(contact))
 			self.record_of_contact[contact["id"]] = ("CRM Lead", existing)
 			# A run stopped after the insert may have left its tags or custom fields out.
 			self.after_record(contact, "CRM Lead", existing)
 			return
 		name = self.frappe.insert(
-			"CRM Lead",
-			{
-				"ghl_id": contact["id"],
-				"first_name": contact.get("firstName") or contact.get("phone") or contact.get("email") or "GoHighLevel contact",
-				"last_name": contact.get("lastName"),
-				"email": contact.get("email"),
-				"mobile_no": contact.get("phone"),
-				"organization": contact.get("companyName"),
-				"website": contact.get("website"),
-				"source": self.source(contact),
-				"lead_owner": self.owner(contact.get("assignedTo")),
-			},
+			"CRM Lead", {"ghl_id": contact["id"], "lead_owner": None, **self.lead_values(contact)}
 		)
 		self.record_of_contact[contact["id"]] = ("CRM Lead", name)
 		self.after_record(contact, "CRM Lead", name)
 
+	def first_name(self, contact: dict) -> str:
+		return contact.get("firstName") or contact.get("phone") or contact.get("email") or "GoHighLevel contact"
+
+	def lead_values(self, contact: dict) -> dict:
+		return {
+			"first_name": self.first_name(contact),
+			"last_name": contact.get("lastName"),
+			"email": contact.get("email"),
+			"mobile_no": contact.get("phone"),
+			"organization": contact.get("companyName"),
+			"website": contact.get("website"),
+			"source": self.source(contact),
+			**self.owner_field("lead_owner", contact.get("assignedTo")),
+		}
+
+	def contact_values(self, contact: dict) -> dict:
+		return {
+			"first_name": self.first_name(contact),
+			"last_name": contact.get("lastName"),
+			"company_name": contact.get("companyName"),
+			"email_ids": [{"email_id": contact["email"], "is_primary": 1}] if contact.get("email") else [],
+			"phone_nos": [{"phone": contact["phone"], "is_primary_mobile_no": 1}] if contact.get("phone") else [],
+		}
+
 	def import_contact_with_deals(self, contact: dict, opportunities: list[dict]) -> None:
 		contact_name = self.frappe.find("Contact", {"ghl_id": contact["id"]})
 		if contact_name:
-			self.report.skipped["contacts"] += 1
+			self.already_imported("contacts", "Contact", contact_name, lambda: self.contact_values(contact))
 		else:
-			contact_name = self.frappe.insert(
-				"Contact",
-				{
-					"ghl_id": contact["id"],
-					"first_name": contact.get("firstName") or contact.get("phone") or contact.get("email") or "GoHighLevel contact",
-					"last_name": contact.get("lastName"),
-					"company_name": contact.get("companyName"),
-					"email_ids": [{"email_id": contact["email"], "is_primary": 1}] if contact.get("email") else [],
-					"phone_nos": [{"phone": contact["phone"], "is_primary_mobile_no": 1}] if contact.get("phone") else [],
-				},
-			)
+			contact_name = self.frappe.insert("Contact", {"ghl_id": contact["id"], **self.contact_values(contact)})
 		lead = self.frappe.find("CRM Lead", {"ghl_id": contact["id"]})
 		if lead:
 			self.report.notes.append(
@@ -361,20 +385,26 @@ class Importer:
 	def import_deal(self, contact: dict, contact_name: str, organization: str | None, opportunity: dict) -> str:
 		deal = self.frappe.find("CRM Deal", {"ghl_id": opportunity["id"]})
 		if deal:
-			self.report.skipped["deals"] += 1
+			self.already_imported("deals", "CRM Deal", deal, lambda: self.deal_values(contact, organization, opportunity))
 			return deal
 		return self.frappe.insert(
 			"CRM Deal",
 			{
 				"ghl_id": opportunity["id"],
-				"organization": organization,
 				"contacts": [{"contact": contact_name, "is_primary": 1}],
-				"deal_value": opportunity.get("monetaryValue") or 0,
-				"deal_owner": self.owner(opportunity.get("assignedTo") or contact.get("assignedTo")),
-				"source": self.source(contact),
-				**self.deal_status(opportunity),
+				"deal_owner": None,
+				**self.deal_values(contact, organization, opportunity),
 			},
 		)
+
+	def deal_values(self, contact: dict, organization: str | None, opportunity: dict) -> dict:
+		return {
+			"organization": organization,
+			"deal_value": opportunity.get("monetaryValue") or 0,
+			"source": self.source(contact),
+			**self.owner_field("deal_owner", opportunity.get("assignedTo") or contact.get("assignedTo")),
+			**self.deal_status(opportunity),
+		}
 
 	def organization(self, company: str | None) -> str | None:
 		company = (company or "").strip()
@@ -396,31 +426,33 @@ class Importer:
 		if title:
 			values.insert(0, ("Opportunity name", title))
 		note = {"title": CUSTOM_FIELDS_NOTE, "reference_doctype": doctype, "reference_docname": name}
-		if values and not self.frappe.find("FCRM Note", note):
-			rows = "".join(f"<li><strong>{escape(str(label))}</strong>: {escape(str(value))}</li>" for label, value in values)
+		rows = "".join(f"<li><strong>{escape(str(label))}</strong>: {escape(str(value))}</li>" for label, value in values)
+		content = f"<ul>{rows}</ul>" if rows else ""
+		existing = self.frappe.find("FCRM Note", note)
+		if existing:
+			self.already_imported("custom field notes", "FCRM Note", existing, lambda: {"content": content})
+		elif values:
 			with self.listing_not_moved(f"Custom fields of contact {contact['id']}"):
-				self.frappe.insert(
-					"FCRM Note",
-					{
-						**note,
-						"content": f"<ul>{rows}</ul>",
-					},
-				)
+				self.frappe.insert("FCRM Note", {**note, "content": content})
 
 	def import_notes(self, contact_id: str) -> None:
 		doctype, name = self.record_of_contact[contact_id]
 		for note in self.ghl.notes(contact_id):
-			if self.frappe.find("FCRM Note", {"ghl_id": note["id"]}):
-				self.report.skipped["notes"] += 1
+			values = {
+				"title": note.get("title") or f"GoHighLevel note, {note.get('dateAdded', '')[:10]}",
+				# Formatted text. Frappe removes scripts from it when the note is saved.
+				"content": note.get("body") or "",
+			}
+			existing = self.frappe.find("FCRM Note", {"ghl_id": note["id"]})
+			if existing:
+				self.already_imported("notes", "FCRM Note", existing, lambda values=values: values)
 				continue
 			with self.listing_not_moved(f"Note {note['id']} of contact {contact_id}"):
 				self.frappe.insert(
 					"FCRM Note",
 					{
 						"ghl_id": note["id"],
-						"title": note.get("title") or f"GoHighLevel note, {note.get('dateAdded', '')[:10]}",
-						# Formatted text. Frappe removes scripts from it when the note is saved.
-						"content": note.get("body") or "",
+						**values,
 						"reference_doctype": doctype,
 						"reference_docname": name,
 					},

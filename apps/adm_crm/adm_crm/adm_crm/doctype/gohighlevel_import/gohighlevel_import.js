@@ -5,6 +5,11 @@ const START = 'adm_crm.adm_crm.doctype.gohighlevel_import.gohighlevel_import.sta
 frappe.ui.form.on('GoHighLevel Import', {
   refresh(frm) {
     frm.set_intro('')
+    if (frm.doc.started_on && !frm.doc.dry_run) {
+      frm.add_custom_button(__('View Log'), () => {
+        frappe.set_route('List', 'GoHighLevel Import Log', { run: frm.doc.started_on.slice(0, 19) })
+      })
+    }
     if (frm.doc.__onload?.active) {
       frm.set_intro(__('Running in the background. You can close this page.'), 'blue')
       return
@@ -16,7 +21,10 @@ frappe.ui.form.on('GoHighLevel Import', {
     }
     frm.add_custom_button(__('Dry Run'), () => start(frm, true))
     frm.add_custom_button(__('Import'), () => {
-      frappe.confirm(__('Import this GoHighLevel location into the CRM?'), () => start(frm, false))
+      const question = frm.doc.update_existing
+        ? __('Import this GoHighLevel location and overwrite the records already imported with their GoHighLevel values?')
+        : __('Import this GoHighLevel location into the CRM?')
+      frappe.confirm(question, () => start(frm, false))
     }).addClass('btn-primary')
   },
 })

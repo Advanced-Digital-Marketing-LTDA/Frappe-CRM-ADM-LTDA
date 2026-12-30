@@ -6,7 +6,7 @@ import frappe
 from frappe import _
 from frappe.desk.doctype.tag.tag import DocTags
 from frappe.model.document import Document
-from frappe.utils import get_system_timezone, now_datetime, strip_html
+from frappe.utils import cast, cstr, get_datetime_str, get_system_timezone, now_datetime, strip_html
 from frappe.utils.background_jobs import get_queue, is_job_enqueued
 from rq.registry import StartedJobRegistry
 
@@ -14,6 +14,7 @@ from adm_crm.ghl_import import GHL, REJECTED_STATUSES, Importer, Rejected, Repor
 from adm_crm.phone import to_e164
 
 DOCTYPE = "GoHighLevel Import"
+LOG = "GoHighLevel Import Log"
 JOB_ID = "gohighlevel_import"
 QUEUE = "long"
 # GoHighLevel is read one contact at a time, so a large location takes hours.
@@ -39,12 +40,43 @@ class GoHighLevelImport(Document):
 		return is_job_enqueued(JOB_ID)
 
 
+def log(run: str, action: str, details: str | None = None, **record) -> None:
+	"""Adds a line to the run's log. It is committed with the write it describes."""
+	frappe.new_doc(LOG, run=run, action=action, details=details, **record).insert(ignore_permissions=True)
+
+
+class LoggedReport(Report):
+	"""Also logs what could not be moved. A dry run only reports it."""
+
+	def __init__(self, business: str, update: bool, run: str | None):
+		super().__init__(business, update)
+		self.run = run
+
+	def not_moved(self, message: str) -> None:
+		super().not_moved(message)
+		if self.run:
+			log(self.run, "Error", message)
+			frappe.db.commit()
+
+
+# The column that holds the value in a contact's tables of emails and phone numbers.
+TABLE_VALUE = {"email_ids": "email_id", "phone_nos": "phone"}
+
+
+def as_text(doc: Document, fieldname: str) -> str:
+	value = doc.get(fieldname)
+	if fieldname in TABLE_VALUE:
+		return ", ".join(row.get(TABLE_VALUE[fieldname]) for row in value)
+	return cstr(cast(doc.meta.get_field(fieldname).fieldtype, value)).strip()
+
+
 class SiteRecords:
 	"""Writes the import's records into this site. Each write is committed, so a run that stops keeps what it
 	moved and the next one skips it. Only System Managers can start an import, so permissions are not checked."""
 
-	def __init__(self, dry_run: bool):
+	def __init__(self, dry_run: bool, run: str):
 		self.dry_run = dry_run
+		self.run = run
 		self.created = Counter()
 		self.inserting = None  # the record being written, named in the error of a run it stops
 
@@ -59,9 +91,28 @@ class SiteRecords:
 		self.inserting = f"{doctype} (GoHighLevel ID {ghl_id})" if ghl_id else doctype
 		with self.writing():
 			name = frappe.new_doc(doctype, **doc).insert(ignore_permissions=True).name
+			log(self.run, "Created", record_type=doctype, record=name, ghl_id=ghl_id)
 		self.inserting = None
 		self.created[doctype] += 1
 		return name
+
+	def update(self, doctype: str, name: str, values: dict) -> bool:
+		"""Gives a record these values, whatever it holds now, and returns whether that changed it."""
+		doc = frappe.get_doc(doctype, name)
+		wanted = frappe.get_doc(doctype, name).update(values)
+		wanted._sanitize_content()  # as saving does, so formatted text compares equal to what was saved
+		changes = {f: (as_text(doc, f), as_text(wanted, f)) for f in values if as_text(doc, f) != as_text(wanted, f)}
+		if not changes:
+			return False
+		if self.dry_run:
+			return True
+		self.inserting = f"{doctype} {name}"
+		with self.writing():
+			doc.update({f: values[f] for f in changes}).save(ignore_permissions=True)
+			details = "\n".join(f"{doc.meta.get_label(f)}: {old!r} -> {new!r}" for f, (old, new) in changes.items())
+			log(self.run, "Updated", details, record_type=doctype, record=name, ghl_id=doc.ghl_id)
+		self.inserting = None
+		return True
 
 	def ensure(self, doctype: str, name: str, doc: dict) -> None:
 		if self.dry_run or frappe.db.exists(doctype, name):
@@ -84,8 +135,12 @@ class SiteRecords:
 	def add_tag(self, doctype: str, name: str, tag: str) -> None:
 		if self.dry_run:
 			return
+		tags = DocTags(doctype)
 		with self.writing():
-			DocTags(doctype).add(name, tag)
+			before = tags.get_tags(name)
+			tags.add(name, tag)
+			if tags.get_tags(name) != before:
+				log(self.run, "Updated", f"Tag added: {tag}", record_type=doctype, record=name)
 
 	@contextmanager
 	def writing(self):
@@ -126,8 +181,9 @@ def start(dry_run: bool) -> None:
 def run(dry_run: bool) -> None:
 	settings = frappe.get_doc(DOCTYPE)
 	settings.db_set("status", "Running", notify=True, commit=True)
-	report = Report(settings.business_name)
-	records = SiteRecords(dry_run)
+	started_on = get_datetime_str(settings.started_on)[:19]
+	report = LoggedReport(settings.business_name, bool(settings.update_existing), None if dry_run else started_on)
+	records = SiteRecords(dry_run, started_on)
 	try:
 		ghl = GHL(settings.get_password("token"), settings.location_id)
 		Importer(ghl, records, report, ZoneInfo(get_system_timezone()), settings.business_number).run()
@@ -136,6 +192,8 @@ def run(dry_run: bool) -> None:
 		details = strip_html(str(error)) or type(error).__name__
 		if records.inserting:
 			details = f"{records.inserting}: {details}"
+		if not dry_run:
+			log(started_on, "Error", f"The run stopped. {details}")
 		finish(dry_run, report.render(records.created), details)
 		raise  # Frappe keeps the traceback in the Error Log
 	finish(dry_run, report.render(records.created))

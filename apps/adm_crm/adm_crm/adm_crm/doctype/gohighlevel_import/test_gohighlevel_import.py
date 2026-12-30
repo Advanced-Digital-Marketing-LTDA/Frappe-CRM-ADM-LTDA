@@ -263,7 +263,7 @@ class TestGoHighLevelImport(IntegrationTestCase):
 		self.assertEqual((settings.status, settings.error), ("Finished", None))
 		self.assertIn("ghltest-lead", self.needs_a_look(settings))
 		self.assertNotIn("CRM Lead: 1", settings.report)
-		self.assertIn("not moved: 1", self.needs_a_look(settings))
+		self.assertIn("Texts and calls: 1", self.needs_a_look(settings))
 		counts = self.counts()
 		self.assertEqual((counts["CRM Lead"], counts["SMS Message"]), (0, 0))
 		self.assertEqual((counts["CRM Deal"], counts["CRM Call Log"], counts["SMS Opt Out"]), (1, 1, 1))

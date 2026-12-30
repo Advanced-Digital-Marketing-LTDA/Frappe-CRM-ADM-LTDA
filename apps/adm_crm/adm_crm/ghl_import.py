@@ -385,20 +385,20 @@ class Importer:
 	def import_deal(self, contact: dict, contact_name: str, organization: str | None, opportunity: dict) -> str:
 		deal = self.frappe.find("CRM Deal", {"ghl_id": opportunity["id"]})
 		if deal:
-			self.already_imported("deals", "CRM Deal", deal, lambda: self.deal_values(contact, organization, opportunity))
+			self.already_imported("deals", "CRM Deal", deal, lambda: self.deal_values(contact, contact_name, organization, opportunity))
 			return deal
 		return self.frappe.insert(
 			"CRM Deal",
 			{
 				"ghl_id": opportunity["id"],
-				"contacts": [{"contact": contact_name, "is_primary": 1}],
 				"deal_owner": None,
-				**self.deal_values(contact, organization, opportunity),
+				**self.deal_values(contact, contact_name, organization, opportunity),
 			},
 		)
 
-	def deal_values(self, contact: dict, organization: str | None, opportunity: dict) -> dict:
+	def deal_values(self, contact: dict, contact_name: str, organization: str | None, opportunity: dict) -> dict:
 		return {
+			"contacts": [{"contact": contact_name, "is_primary": 1}],
 			"organization": organization,
 			"deal_value": opportunity.get("monetaryValue") or 0,
 			"source": self.source(contact),
@@ -478,8 +478,8 @@ class Importer:
 				with self.listing_not_moved(f"Call {message['id']}"):
 					self.import_call(message)
 		if self.messages_left:
-			self.report.notes.append(
-				f"Texts and calls not moved: {self.messages_left}. Their contact or its latest deal was not moved."
+			self.report.not_moved(
+				f"Texts and calls: {self.messages_left}. Their contact or its latest deal was not moved."
 			)
 
 	def list_unknown_status(self, what: str, status: str | None, statuses: dict[str, str], saved: str) -> None:

@@ -59,8 +59,10 @@ class LoggedReport(Report):
 			frappe.db.commit()
 
 
-# In a contact's tables of emails and phone numbers: the column that holds the value, and those that mark it.
+# In a contact's tables of emails and phone numbers and a deal's table of contacts: the column that holds the
+# value, and those that mark it.
 TABLE_COLUMNS = {
+	"contacts": ("contact", {"is_primary": "primary"}),
 	"email_ids": ("email_id", {"is_primary": "primary"}),
 	"phone_nos": ("phone", {"is_primary_mobile_no": "primary mobile", "is_primary_phone": "primary phone"}),
 }

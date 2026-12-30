@@ -55,7 +55,7 @@ In the business's site, open the CRM's app menu and choose **GoHighLevel Import*
 
 - **Dry Run** reads GoHighLevel and reports the counts without writing to the CRM.
 - **Import** moves the data. Running it again skips what is already imported, so a run stopped by an error or a redeploy continues where it left off.
-- **Update Records Already Imported** makes the next run bring leads, contacts, deals and notes from an earlier import back in line with GoHighLevel instead of skipping them. GoHighLevel wins: changes made to the imported fields in the CRM are overwritten, a field emptied in GoHighLevel is emptied, and a contact keeps only its GoHighLevel email and phone number. An owner without a CRM user leaves the record's owner as it is. Texts, calls and pictures are only added, and so are tags and opt-outs.
+- **Update Records Already Imported** makes the next run bring leads, contacts, deals and notes from an earlier import back in line with GoHighLevel instead of skipping them. GoHighLevel wins: changes made to the imported fields in the CRM are overwritten, a field emptied in GoHighLevel is emptied, a contact keeps only its GoHighLevel email and phone number, and a deal only its GoHighLevel contact. An owner without a CRM user leaves the record's owner as it is. Texts, calls and pictures are only added, and so are tags and opt-outs.
 - **View Log** lists what the last import created and updated, with old and new values, and its errors. Each line is saved with its record, so a run that was cut off has its log too. Dry runs only write the report.
 
 The import never deletes a record. One deleted in GoHighLevel stays in the CRM.

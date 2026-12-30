@@ -49,6 +49,7 @@ def company() -> str:
 def random_location() -> dict:
 	"""The state of a location whose people and deals always have the same IDs."""
 	contacts, opportunities = {}, []
+	deal_contacts = random.sample(["ghltest-deal-1", "ghltest-deal-2"] * 2, 4)
 	for contact_id in ("ghltest-lead-1", "ghltest-lead-2", "ghltest-deal-1", "ghltest-deal-2"):
 		contacts[contact_id] = {
 			"id": contact_id,
@@ -67,7 +68,7 @@ def random_location() -> dict:
 			opportunities += [
 				{
 					"id": f"{contact_id}-{number}",
-					"contactId": contact_id,
+					"contactId": deal_contacts.pop(),
 					"name": maybe(text()),
 					"monetaryValue": random.choice([None, 0, random.randint(1, 10**6) / 100]),
 					"status": random.choice(["open", "won", "lost", "abandoned"]),
@@ -120,6 +121,12 @@ class TestGoHighLevelUpdate(IntegrationTestCase):
 			for name in self.names(doctype)[:2]:
 				value = {"mobile_no": phone(), "deal_value": random.randint(1, 999), "content": text()}[field]
 				frappe.get_doc(doctype, name).update({field: value}).save()
+		for name in self.names("CRM Deal"):
+			deal = frappe.get_doc("CRM Deal", name)
+			other = random.choice([contact for contact in self.names("Contact") if contact != deal.contacts[0].contact])
+			deal.append("contacts", {"contact": other})
+			deal.set_primary_contact(random.choice(deal.contacts).contact)
+			deal.save()
 		for name in self.names("Contact"):
 			contact = frappe.get_doc("Contact", name)
 			contact.update({"first_name": person() + "x"})
@@ -147,6 +154,10 @@ class TestGoHighLevelUpdate(IntegrationTestCase):
 			+ [
 				[(row.phone, row.is_primary_mobile_no, row.is_primary_phone) for row in doc.get("phone_nos") or []],
 				[(row.email_id, row.is_primary) for row in doc.get("email_ids") or []],
+				[
+					(frappe.db.get_value("Contact", row.contact, "ghl_id"), row.is_primary)
+					for row in doc.get("contacts") or []
+				],
 			]
 			for doctype in FIELDS
 			for name in self.names(doctype)
@@ -264,7 +275,7 @@ class TestGoHighLevelUpdate(IntegrationTestCase):
 		for before, after in self.rounds():
 			self.import_location(before)
 			refused, other = random.sample(["ghltest-lead-1", "ghltest-lead-2"], 2)
-			after["contacts"][refused]["email"] = text().replace("@", "")
+			after["contacts"][refused]["email"] = f"no address {random.random()}"
 			after["contacts"][other]["lastName"] = f"New {random.random()}"
 			kept = self.by_ghl_id()["CRM Lead", refused]
 			self.import_location(after, update=True)
@@ -274,6 +285,19 @@ class TestGoHighLevelUpdate(IntegrationTestCase):
 			name = frappe.db.get_value("CRM Lead", {"ghl_id": refused})
 			errors = frappe.get_all(screen.LOG, {"action": "Error"}, pluck="details")
 			self.assertEqual([name in error for error in errors], [True])
+
+	def test_the_log_has_every_error_of_the_report(self):
+		for before, _after in self.rounds():
+			left = random.choice(list(before["contacts"]))
+			before["contacts"][left]["email"] = f"no address {random.random()}"
+			message = {"contactId": left, "messageType": "TYPE_SMS", "dateAdded": "2026-01-31T20:05:09.123Z"}
+			self.ghl.texts = [{"id": f"ghltest-text-{number}", **message} for number in range(random.randint(0, 3))]
+			self.import_location(before)
+			report = frappe.db.get_single_value(screen.DOCTYPE, "report").splitlines()
+			listed = [line.removeprefix("- Not moved: ") for line in report if line.startswith("- Not moved: ")]
+			errors = frappe.get_all(screen.LOG, {"action": "Error"}, pluck="details")
+			self.assertCountEqual(errors, listed)
+			self.assertEqual(len(errors), 1 + bool(self.ghl.texts))
 
 	def test_an_owner_without_a_crm_user_leaves_the_owner_as_it_is(self):
 		for before, after in self.rounds():

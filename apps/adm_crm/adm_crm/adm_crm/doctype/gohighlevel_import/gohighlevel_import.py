@@ -72,7 +72,7 @@ def as_text(doc: Document, fieldname: str) -> str:
 	value = doc.get(fieldname)
 	if fieldname in TABLE_COLUMNS:
 		column, marks = TABLE_COLUMNS[fieldname]
-		return "; ".join(", ".join([row.get(column), *(marks[m] for m in marks if row.get(m))]) for row in value)
+		return "; ".join(", ".join([cstr(row.get(column)), *(marks[m] for m in marks if row.get(m))]) for row in value)
 	return cstr(cast(doc.meta.get_field(fieldname).fieldtype, value)).strip()
 
 

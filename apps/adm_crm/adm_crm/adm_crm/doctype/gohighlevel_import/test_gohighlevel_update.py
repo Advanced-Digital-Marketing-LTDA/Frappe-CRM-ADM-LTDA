@@ -126,6 +126,8 @@ class TestGoHighLevelUpdate(IntegrationTestCase):
 			other = random.choice([contact for contact in self.names("Contact") if contact != deal.contacts[0].contact])
 			deal.append("contacts", {"contact": other})
 			deal.set_primary_contact(random.choice(deal.contacts).contact)
+			if random.random() < 0.5:
+				deal.append("contacts", {})  # the CRM saves a row without a contact
 			deal.save()
 		for name in self.names("Contact"):
 			contact = frappe.get_doc("Contact", name)

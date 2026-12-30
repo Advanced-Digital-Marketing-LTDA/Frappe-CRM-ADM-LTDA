@@ -10,6 +10,7 @@
   "column_break_source",
   "business_name",
   "business_number",
+  "update_existing",
   "section_run",
   "status",
   "dry_run",
@@ -57,6 +58,13 @@
    "label": "Business Phone Number",
    "options": "Phone",
    "reqd": 1
+  },
+  {
+   "default": "0",
+   "description": "Makes leads, contacts, deals and notes from an earlier import match GoHighLevel again. Changes made to those fields in the CRM are overwritten. When off, records already imported are skipped.",
+   "fieldname": "update_existing",
+   "fieldtype": "Check",
+   "label": "Update Records Already Imported"
   },
   {
    "depends_on": "status",
@@ -120,7 +128,7 @@
  ],
  "issingle": 1,
  "links": [],
- "modified": "2026-12-28 12:00:00.000000",
+ "modified": "2026-12-30 12:00:00.000000",
  "modified_by": "Administrator",
  "module": "ADM CRM",
  "name": "GoHighLevel Import",

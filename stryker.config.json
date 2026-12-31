@@ -1,0 +1,28 @@
+{
+  "testRunner": "vitest",
+  "coverageAnalysis": "perTest",
+  "mutate": [
+    "apps/adm_crm/adm_crm/public/js/sms_tab.js",
+    "apps/adm_crm/adm_crm/adm_crm/doctype/gohighlevel_import/gohighlevel_import.js"
+  ],
+  "reporters": [
+    "clear-text",
+    "json"
+  ],
+  "jsonReporter": {
+    "fileName": "reports/mutation.json"
+  },
+  "clearTextReporter": {
+    "allowColor": false,
+    "reportTests": false
+  },
+  "ignorePatterns": [
+    "reports"
+  ],
+  "tempDirName": ".stryker-tmp",
+  "mutator": {
+    "excludedMutations": [
+      "StringLiteral"
+    ]
+  }
+}

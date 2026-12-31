@@ -75,6 +75,18 @@ python3 scripts/ghl_import.py --business "Island Time" --business-number +183230
 
 Drop `--dry-run` to write. The script needs Python 3.10 or later and `requests`.
 
+## Tests
+
+The tests of `adm_crm` are in `apps/adm_crm/adm_crm/tests`, and those of its two scripts for the browser in `tests/js`. Each test checks a rule in `.test-lock/rules` over generated inputs. They need a machine with Docker, pipx and Node.js 22.22.2 or later:
+
+```sh
+bash scripts/ci/setup.sh  # once: a bench with the versions in the Dockerfile, MariaDB, Redis and four test sites
+bash scripts/ci/test.sh   # every test
+bash scripts/ci/run_tests.sh 1 --module adm_crm.tests.test_phone  # one module, on test site 1
+```
+
+`scripts/ci/mutation.py` breaks the product code changed since `$TEST_LOCK_BASE` on purpose, one break at a time, and fails when the tests catch too few of them.
+
 ## Backups
 
 Coolify's scheduled backups cover the `db-data` and `sites` volumes. `bench --site <site> backup --with-files` in the `backend` container writes a database and files backup to `sites/<site>/private/backups`.

@@ -1,5 +1,6 @@
 import frappe
 from crm.api.activities import get_activities as crm_get_activities
+from frappe import _
 from frappe.utils import get_datetime
 
 from adm_crm.phone import to_national
@@ -17,12 +18,14 @@ def get_activities(name: str):
 	activities = result[0]
 	for message in thread_messages(doctype, name):
 		outgoing = message.direction == "Outgoing"
+		# A text imported from GoHighLevel has no number when its contact has none.
+		sender = to_national(message.from_number) if message.from_number else _("Unknown number")
 		activities.append(
 			{
 				"name": message.name,
 				"activity_type": "attachment_log",
 				"creation": message.sent_on,
-				"owner": message.sent_by if outgoing else to_national(message.from_number),
+				"owner": message.sent_by if outgoing else sender,
 				"data": {
 					"type": "sent a text:" if outgoing else "texted:",
 					"file_name": message.body or "(picture)",

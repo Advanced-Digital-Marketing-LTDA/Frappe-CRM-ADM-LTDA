@@ -8,6 +8,7 @@ from frappe.desk.doctype.tag.tag import DocTags
 from frappe.model.document import Document
 from frappe.utils import cast, cstr, get_datetime_str, get_system_timezone, now_datetime, strip_html
 from frappe.utils.background_jobs import get_queue, is_job_enqueued
+from PIL import UnidentifiedImageError
 from rq.registry import StartedJobRegistry
 
 from adm_crm.ghl_import import GHL, REJECTED_STATUSES, Importer, Rejected, Report
@@ -157,10 +158,16 @@ class SiteRecords:
 			# Others of these classes, such as a site in maintenance, are no fault of the record.
 			if error.http_status_code not in REJECTED_STATUSES:
 				raise
-			frappe.db.rollback()
-			self.inserting = None
+			self.undo()
 			raise Rejected(" ".join(strip_html(str(error)).split())) from error
+		except UnidentifiedImageError as error:
+			self.undo()
+			raise Rejected("Frappe CRM cannot open this picture") from error
 		frappe.db.commit()
+
+	def undo(self) -> None:
+		frappe.db.rollback()
+		self.inserting = None
 
 
 @frappe.whitelist(methods=["POST"])

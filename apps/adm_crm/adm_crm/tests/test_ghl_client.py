@@ -35,6 +35,11 @@ class TestGHL(IntegrationTestCase):
 			self.assertEqual(list(client.opportunities()), location.opportunities)
 			self.assertEqual(list(client.messages("SMS")), location.texts)
 			self.assertEqual(list(client.messages("Call")), location.calls)
+		pages = [
+			(request.path, sorted(request.query.items()), request.method == "POST" and request.json)
+			for request in location.asked
+		]
+		self.assertTrue(all(page not in pages[:number] for number, page in enumerate(pages)))
 
 	# rule: R-ghl-2
 	@unlimited

@@ -54,6 +54,8 @@ CALLED = {
 	"pending": "Initiated",
 }
 
+# Far more than an import of the largest generated location makes.
+MOST_REQUESTS = 1000
 maybe_owned = st.sampled_from([None, OWNER])
 wild = st.text("aZ é'\"&<>/,-9", max_size=12)
 # Names Frappe accepts for people and companies.
@@ -97,6 +99,8 @@ class Location:
 
 	def answer(self, request):
 		self.asked.append(request)
+		if len(self.asked) > MOST_REQUESTS:
+			raise AssertionError("The import does not stop asking")
 		if request.path in self.refused:
 			return self.refused[request.path], {"message": "refused"}
 		if request.host == FILES:

@@ -48,19 +48,21 @@ class TestInstall(SiteCase):
 
 	# rule: R-install-2
 	@on_site
-	@given(st.sampled_from(IMPORTED), messages, st.integers(0, 1))
-	def test_a_deploy_puts_back_the_fields_of_the_app(self, doctype, label, read_only):
-		fields = frappe.get_all(
-			"Custom Field", {"dt": doctype, "fieldname": ("in", ["ghl_id", "forwarded_to"])}, ["*"]
-		)
-		self.assertIn("ghl_id", [field.fieldname for field in fields])
+	@given(st.sampled_from(IMPORTED), messages, st.integers(0, 1), st.booleans())
+	def test_a_deploy_puts_back_the_fields_of_the_app(self, doctype, label, changed, deleted):
+		own = {"dt": doctype, "fieldname": ("in", ["ghl_id", "forwarded_to"])}
+		shown = ["fieldname", "label", "read_only", "unique"]
+		fields = frappe.get_all("Custom Field", own, ["name", *shown])
 		for field in fields:
-			frappe.db.set_value("Custom Field", field.name, {"label": label, "read_only": read_only})
+			if deleted:
+				frappe.db.delete("Custom Field", field.name)
+			else:
+				frappe.db.set_value("Custom Field", field.name, {"label": label, "read_only": changed})
 		install.after_migrate()
-		for field in fields:
-			now = frappe.db.get_value("Custom Field", field.name, ["label", "read_only"])
-			self.assertEqual(now, (field.label, field.read_only))
-			self.assertEqual((field.read_only, field.unique), (1, int(field.fieldname == "ghl_id")))
+		now = frappe.get_all("Custom Field", own, shown)
+		self.assertCountEqual(now, [{key: field[key] for key in shown} for field in fields])
+		self.assertEqual([field.unique for field in now if field.fieldname == "ghl_id"], [1])
+		self.assertTrue(all(field.read_only for field in now))
 		record = frappe.new_doc(doctype, ghl_id=label)
 		self.assertIsNone(frappe.copy_doc(record, ignore_no_copy=False).ghl_id)
 

@@ -103,7 +103,7 @@ class ScreenCase(SiteCase):
 		return {(line.record_type, line.record) for line in lines}
 
 	def imported(self) -> dict:
-		"""What the imported records hold, by what identifies them in GoHighLevel."""
+		"""What the imported records hold, by what identifies them in GoHighLevel, without spaces around a value."""
 		found = {}
 		for doctype, fields in FIELDS.items():
 			for name in frappe.get_all(doctype, pluck="name"):
@@ -113,7 +113,7 @@ class ScreenCase(SiteCase):
 				)
 				if doc.ghl_id or on:
 					found[doctype, doc.ghl_id or on] = [
-						doc.get(field) or "" for field in fields
+						str(doc.get(field) or "").strip() for field in fields
 					] + self.tables(doc)
 		return found
 

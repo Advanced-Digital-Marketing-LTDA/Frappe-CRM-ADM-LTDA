@@ -1,7 +1,7 @@
 # GoHighLevel Import screen
 
 - R-screen-1: A run moves the location and logs each record it created.
-- R-screen-2: An update gives the records that a first import would give, whatever staff changed in between, and logs what it changed.
+- R-screen-2: An update gives the records that a first import would give, apart from spaces around a value, whatever staff changed in between, and logs what it changed.
 - R-screen-3: A dry run counts what a run would do and writes nothing but its report.
 - R-screen-4: Scripts in a GoHighLevel note are removed, and its words and layout stay.
 - R-screen-5: A change the CRM refuses leaves the record as it was, and is reported and logged.

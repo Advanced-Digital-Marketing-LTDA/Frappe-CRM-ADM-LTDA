@@ -214,7 +214,7 @@ def judge_javascript(changed: dict[str, set[int]]) -> list[dict]:
 	started = now()
 	report = Path("reports/mutation.json")
 	report.unlink(missing_ok=True)
-	subprocess.run(["npx", "stryker", "run", "--mutate", places], check=True)
+	subprocess.run(["node_modules/.bin/stryker", "run", "--mutate", places], check=True)
 	return [
 		{
 			"id": f"{path}:{m['location']['start']['line']}:{m['location']['start']['column']}:{m['mutatorName']}:{m['id']}",

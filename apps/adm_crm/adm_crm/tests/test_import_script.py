@@ -9,6 +9,7 @@ from contextlib import chdir, redirect_stderr, redirect_stdout
 from html import escape
 from io import StringIO
 from pathlib import Path
+from types import MappingProxyType
 from unittest.mock import patch
 from urllib.parse import unquote
 
@@ -28,13 +29,15 @@ spec.loader.exec_module(script)
 
 SITE = "crm.example.com"
 BUSINESS = "+18325550100"
-KEYS = {
-	"GHL_TOKEN": "token",
-	"GHL_LOCATION_ID": LOCATION,
-	"FRAPPE_URL": f"https://{SITE}/",
-	"FRAPPE_API_KEY": "key",
-	"FRAPPE_API_SECRET": "secret",
-}
+KEYS = MappingProxyType(
+	{
+		"GHL_TOKEN": "token",
+		"GHL_LOCATION_ID": LOCATION,
+		"FRAPPE_URL": f"https://{SITE}/",
+		"FRAPPE_API_KEY": "key",
+		"FRAPPE_API_SECRET": "secret",
+	}
+)
 # What a record without a series is named by.
 NAMED_BY = {
 	"SMS Opt Out": "phone",

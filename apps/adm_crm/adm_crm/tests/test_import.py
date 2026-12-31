@@ -490,6 +490,21 @@ class TestWhatCannotMove(IntegrationTestCase):
 		listed = [note for note in report.notes if f"Tag {tag} " in note]
 		self.assertEqual(len(listed), sum(tag in tags for tags in whole.tags.values()))
 
+	# rule: R-refused-6
+	@unlimited
+	@given(texts("text", "contact", pictures=4), st.data())
+	def test_a_refused_picture_is_listed_and_the_rest_moves(self, text, data):
+		pictures = text["attachments"] or []
+		refused = data.draw(st.sets(st.sampled_from(pictures))) if pictures else set()
+		location = Location([{"id": "contact"}], texts=[text], files={url: url.encode() for url in pictures})
+		crm = CRM(refuses=lambda doctype, doc: doctype == "File" and doc["content"].decode() in refused)
+		report = import_into(crm, location)
+		self.assertIn("SMS Message text", crm.of("SMS Message"))
+		moved = [file["content"].decode() for file in crm.of("File").values()]
+		self.assertCountEqual(moved, [url for url in pictures if url not in refused])
+		listed = [note for note in report.notes if "Picture " in note]
+		self.assertEqual(len(listed), len(refused))
+
 	# rule: R-refused-4
 	@unlimited
 	@given(locations(), st.data())

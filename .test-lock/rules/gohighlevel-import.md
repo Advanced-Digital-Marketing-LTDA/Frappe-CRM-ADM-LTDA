@@ -22,4 +22,5 @@
 - R-refused-3: A tag the CRM refuses is listed for each record, and the rest moves.
 - R-refused-4: An open deal in a stage that GoHighLevel does not list is listed, and the rest moves.
 - R-refused-5: A refused token or list, or a service that does not answer, stops the run.
+- R-refused-6: A picture the CRM refuses is listed, and its text and the other pictures move.
 - R-report-1: The report counts what was created, updated and skipped.

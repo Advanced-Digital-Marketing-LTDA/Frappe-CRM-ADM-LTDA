@@ -1,5 +1,4 @@
 import mimetypes
-import xml.etree.ElementTree as ElementTree
 
 import frappe
 import requests
@@ -34,8 +33,7 @@ class TestTextsReceived(SiteCase):
 			"NumMedia": "0",
 			**params,
 		}
-		response = self.webhook(INBOUND, sent)
-		self.assertEqual(len(ElementTree.fromstring(response.get_data(as_text=True))), 0)
+		self.assertEqual(len(self.answer(INBOUND, sent)), 0)
 		return frappe.get_doc("SMS Message", {"message_sid": f"SM{sid}"})
 
 	# rule: R-received-1

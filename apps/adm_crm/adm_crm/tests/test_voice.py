@@ -1,5 +1,5 @@
-import xml.etree.ElementTree as ElementTree
 from urllib.parse import urlsplit
+from xml.etree import ElementTree
 
 import frappe
 from frappe.utils import get_datetime, now_datetime
@@ -44,7 +44,7 @@ class TestIncomingCalls(SiteCase):
 			"To": called,
 			"CallStatus": "ringing",
 		}
-		return ElementTree.fromstring(self.webhook(INCOMING, params).get_data(as_text=True)).find("Dial")
+		return self.answer(INCOMING, params).find("Dial")
 
 	def call_log(self, sid: str) -> dict:
 		return frappe.get_doc("CRM Call Log", f"CA{sid}").as_dict()
@@ -115,8 +115,8 @@ class TestIncomingCalls(SiteCase):
 		self.ring(sid, people[0], called)
 		started = now_datetime()
 		length = {} if seconds is None else {"DialCallDuration": str(seconds)}
-		response = self.webhook(DIAL_STATUS, {"CallSid": f"CA{sid}", "DialCallStatus": ended, **length})
-		self.assertEqual(len(ElementTree.fromstring(response.get_data(as_text=True))), 0)
+		answer = self.answer(DIAL_STATUS, {"CallSid": f"CA{sid}", "DialCallStatus": ended, **length})
+		self.assertEqual(len(answer), 0)
 		log = self.call_log(sid)
 		self.assertEqual((log["status"], int(log["duration"] or 0)), (status, seconds or 0))
 		self.assertGreaterEqual(get_datetime(log["end_time"]), started.replace(microsecond=0))

@@ -34,7 +34,9 @@ class TestThreads(SiteCase):
 
 	def assert_thread(self, doctype: str, name: str, texts: list[str]) -> None:
 		"""The thread shows exactly these texts, oldest first."""
-		shown = api.get_thread(doctype, name)["messages"]
+		thread = api.get_thread(doctype, name)
+		self.assertIsInstance(thread, dict)
+		shown = thread["messages"]
 		self.assertCountEqual([message.name for message in shown], texts)
 		moments = [message.sent_on for message in shown]
 		self.assertEqual(moments, sorted(moments))

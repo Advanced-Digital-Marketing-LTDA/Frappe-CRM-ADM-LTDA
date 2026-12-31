@@ -8,7 +8,7 @@ export reports=$PWD/reports
 
 # One module of Python tests at a time on each of the four sites, the largest first.
 test_module() {
-	module=$1
+	local module=$1
 	bash scripts/ci/run_tests.sh $((SLOT + 1)) --module "$module" --junit-xml-output "$reports/$module.xml" \
 		> "$reports/$module.log" 2>&1 && grep "^Ran" "$reports/$module.log" && return
 	cat "$reports/$module.log"

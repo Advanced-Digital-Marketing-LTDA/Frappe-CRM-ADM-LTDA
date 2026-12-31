@@ -11,10 +11,11 @@ repo=$PWD
 sudo apt-get update
 sudo apt-get install -y libmariadb-dev mariadb-client pkg-config libgl1 libglib2.0-0
 pipx install uv==0.14.0
-npm ci --no-audit --no-fund
+npm ci --ignore-scripts --no-audit --no-fund
 
 mkdir -p "$services/mariadb" "$services/redis"
-chmod 777 "$services/mariadb" "$services/redis"
+# The user that both images run their server as.
+sudo chown 999 "$services/mariadb" "$services/redis"
 # The databases are thrown away afterwards, so they stay in memory.
 docker run -d --name adm-crm-mariadb --network none -v "$services/mariadb:/run/mysqld" --tmpfs /var/lib/mysql \
 	-e MARIADB_ROOT_PASSWORD=root mariadb:11.8 \
@@ -44,10 +45,11 @@ cd "$bench/sites"
 frappe() { "$bench/env/bin/python" -m frappe.utils.bench_helper frappe "$@"; }
 # The tests and the mutation tests use all four at once.
 make_site() {
-	frappe new-site "test$1.localhost" --db-socket="$services/mariadb/mysqld.sock" \
+	local site=$1
+	frappe new-site "test$site.localhost" --db-socket="$services/mariadb/mysqld.sock" \
 		--mariadb-user-host-login-scope=localhost --db-root-username=root --db-root-password=root \
-		--admin-password=admin --install-app crm --install-app adm_crm > "$bench/logs/site$1.log" 2>&1
-	frappe --site "test$1.localhost" set-config --parse allow_tests True
+		--admin-password=admin --install-app crm --install-app adm_crm > "$bench/logs/site$site.log" 2>&1
+	frappe --site "test$site.localhost" set-config --parse allow_tests True
 }
 jobs=()
 for site in 1 2 3 4; do

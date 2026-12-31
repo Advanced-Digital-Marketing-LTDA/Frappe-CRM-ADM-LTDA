@@ -1,6 +1,8 @@
 """Stands in for the internet: every request that `requests` would send is answered by a function instead."""
 
 import json
+import time
+from contextlib import contextmanager
 from io import BytesIO
 from unittest.mock import patch
 from urllib.parse import parse_qsl, urlsplit
@@ -34,8 +36,11 @@ class Sent:
 		return Request.from_values(method="POST", data=self.request.body, headers=dict(self.headers))
 
 
+@contextmanager
 def internet(answer):
-	"""Patches what sends requests. `answer` gets each one and returns (status, body) or (status, body, headers)."""
+	"""Patches what sends requests. `answer` gets each one and returns (status, body) or (status, body, headers).
+
+	Waiting is an error, as only a busy service is waited for."""
 
 	def send(_adapter, request, **_options):
 		status, body, *headers = answer(Sent(request))
@@ -45,4 +50,8 @@ def internet(answer):
 		response.raw = BytesIO(body if isinstance(body, bytes) else json.dumps(body).encode())
 		return response
 
-	return patch.object(HTTPAdapter, "send", send)
+	with (
+		patch.object(HTTPAdapter, "send", send),
+		patch.object(time, "sleep", side_effect=AssertionError("Waited for a service that is not busy")),
+	):
+		yield

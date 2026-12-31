@@ -6,3 +6,4 @@
 - R-thread-4: Each text shows its own pictures and the name of who sent it.
 - R-thread-5: Only people who can read a lead or deal see its texts.
 - R-activity-1: The Activity tab shows the texts between the record's other activities, newest first.
+- R-activity-2: A text whose sender has no number is shown in the Activity tab like any other.

@@ -14,6 +14,7 @@
 - R-screen-12: A record the CRM refuses leaves nothing behind.
 - R-screen-13: A record or tag is added and logged once.
 - R-screen-14: A record that the import logged can still be deleted.
+- R-screen-15: A picture that cannot be opened is listed, and its text and the other pictures move.
 - R-form-1: A run can be started only while none is active.
 - R-form-2: The log can be opened once a run wrote records.
 - R-form-3: Changed settings are saved before a run starts, and the form then shows the run.

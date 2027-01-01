@@ -1,0 +1,26 @@
+# GoHighLevel import
+
+- R-import-1: A contact without opportunities becomes a lead. A contact with opportunities becomes a contact with one deal for each.
+- R-import-2: A person without a first name is named by phone number, then by email.
+- R-import-3: An open deal keeps the name of its GoHighLevel stage, cut at 140 characters, the stages keep their order, and the first stage of a pipeline counts as open. Any other deal is won or lost, and a lost one says why.
+- R-import-4: A record belongs to the CRM user who has the email of its GoHighLevel owner. An owner without a CRM user is listed.
+- R-import-5: Tags and custom fields go on the lead, or on each deal of the contact.
+- R-import-6: Notes go on the lead, or on the contact's latest deal.
+- R-import-7: People who opted out of texts in GoHighLevel, and nobody else, are opted out in the CRM.
+- R-import-8: A text goes on the lead or latest deal of its contact, with its direction, numbers, words, pictures, status and moment in the site's time zone. An unknown status is listed.
+- R-import-9: A call goes on the lead or latest deal of its contact, with its direction, numbers, length, status and moment in the site's time zone. An unknown status or length is listed.
+- R-import-10: Messages that are not texts or calls stay in GoHighLevel.
+- R-import-11: The texts and calls of a contact that did not move are counted in the report.
+- R-import-12: A picture that GoHighLevel no longer has is listed, its text moves without it, and a later run adds it once it is back.
+- R-again-1: Running the import again adds and changes nothing when GoHighLevel did not change.
+- R-again-2: With Update Records Already Imported, a run gives the records that a first import would give.
+- R-again-3: Without it, records that are already imported keep their values.
+- R-again-4: An owner without a CRM user leaves the record's owner as it is.
+- R-again-5: A lead that has since become a deal is listed, and both records stay.
+- R-refused-1: A record the CRM refuses is listed, and everything that does not belong to it moves.
+- R-refused-2: A contact that is deleted during the run is listed, and the rest moves.
+- R-refused-3: A tag the CRM refuses is listed for each record, and the rest moves.
+- R-refused-4: An open deal in a stage that GoHighLevel does not list is listed, and the rest moves.
+- R-refused-5: A refused token or list, or a service that does not answer, stops the run.
+- R-refused-6: A picture the CRM refuses is listed, and its text and the other pictures move.
+- R-report-1: The report counts what was created, updated and skipped.

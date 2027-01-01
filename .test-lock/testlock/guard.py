@@ -15,22 +15,37 @@ def installed(root):
     return os.path.isfile(os.path.join(root, ".test-lock", "run.py"))
 
 
+# Runs the lock's own copy. A tree without one may push only when neither it nor what it pushes ever held the lock,
+# so a commit that deletes the lock is refused. git is asked for the whole history, and a failure to answer refuses too.
+HOOK = f"""#!/bin/sh
+{MARKER}
+refs=$(cat)
+run="$(git rev-parse --show-toplevel)/.test-lock/run.py"
+if [ -f "$run" ]; then
+  printf "%s\\n" "$refs" | python3 -I "$run" pre-push || exit 1
+else
+  tips=$(printf "%s\\n" "$refs" | while read -r ref tip rest; do case "$tip" in *[!0]*) echo "$tip" ;; esac; done)
+  held=$(git --no-replace-objects rev-list -n 1 --full-history HEAD $tips -- .test-lock) || exit 1
+  if [ -n "$held" ]; then
+    echo "test-lock #26: .test-lock/run.py is missing from a repository that has had the lock. Put it back to push." >&2
+    exit 1
+  fi
+fi
+"""
+
+
 def install_pre_push(root):
-    """Install the hook, keeping one the repository already had."""
+    """Install the hook, or bring an older one of ours up to date, keeping one the repository already had."""
     hooks = os.path.join(root, git(root, "rev-parse", "--git-path", "hooks").strip())
     path, kept = os.path.join(hooks, "pre-push"), os.path.join(hooks, "pre-push.before-test-lock")
     if os.path.exists(path):
         with open(path, "rb") as handle:
-            if MARKER.encode() in handle.read():
-                return
-        os.replace(path, kept)
+            ours = MARKER.encode() in handle.read()
+        if not ours:
+            os.replace(path, kept)
     os.makedirs(hooks, exist_ok=True)
     with open(path, "w") as handle:
-        handle.write(
-            f'#!/bin/sh\n{MARKER}\nrefs=$(cat)\n'
-            'printf "%s\\n" "$refs" | python3 -I "$(git rev-parse --show-toplevel)/.test-lock/run.py" pre-push || exit 1\n'
-            f'if [ -x "{kept}" ]; then printf "%s\\n" "$refs" | "{kept}" "$@"; fi\n'
-        )
+        handle.write(HOOK + f'if [ -x "{kept}" ]; then printf "%s\\n" "$refs" | "{kept}" "$@"; fi\n')
     os.chmod(path, 0o755)
 
 

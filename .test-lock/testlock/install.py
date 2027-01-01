@@ -19,6 +19,10 @@ START, END = "<!-- test-lock:start -->", "<!-- test-lock:end -->"
 LOCKED_PATHS = [".test-lock/*.json", ".test-lock/run.py", ".test-lock/testlock/**", ".test-lock/templates/**",
                 ".github/**", ".claude/settings.json", ".claude/settings.local.json"]
 OWNED = ["/.test-lock/", "/.github/", "/.claude/", "/AGENTS.md"]
+# The step that checks the lock out in a job of the workflow templates, and the ref of the latest release of it.
+TOOL_CHECKOUT = re.compile(r"^      - uses: actions/checkout@.*\n        with:\n"
+                           r"          repository: Advanced-Digital-Marketing-LTDA/test-lock\n", re.M)
+LATEST_RELEASE = "refs/tags/${{ steps.release.outputs.tag }}"
 
 
 def arguments(parser):
@@ -30,8 +34,9 @@ def arguments(parser):
     parser.add_argument("--setup", help="command that installs what the tests need on a GitHub runner")
     parser.add_argument("--judge", action="append", default=[], help="glob of another file that decides what passes")
     parser.add_argument("--owner", required=True, help="GitHub login that must approve lock and test changes")
-    parser.add_argument("--pin", required=True, type=commit,
-                        help="reviewed commit of the test-lock repository that the GitHub jobs run")
+    parser.add_argument("--pin", type=commit,
+                        help="commit of the test-lock repository that the GitHub jobs are held on; "
+                             "without it they run its latest release")
     parser.add_argument("--cases", type=repository_commit,
                         help="private acceptance cases, as owner/repository@commit")
     parser.add_argument("--cases-command", help="command that runs the cases in $TEST_LOCK_CASES")
@@ -123,7 +128,7 @@ def run(args, state, kept):
     shutil.copy(PLUGIN / "run.py", root / ".test-lock" / "run.py")
     write(root, ".test-lock/rules/README.md", (TEMPLATES / "rules.md").read_text())
     workflows = {"test-lock.yml": "workflow.yml", "test-lock-run.yml": "run.yml"}
-    values = {"TEST_LOCK_COMMIT": args.pin}
+    values = {"TEST_LOCK_COMMIT": args.pin or LATEST_RELEASE}
     if args.cases:
         workflows["test-lock-cases.yml"] = "cases.yml"
         values["CASES_REPOSITORY"], values["CASES_COMMIT"] = args.cases
@@ -131,6 +136,8 @@ def run(args, state, kept):
         workflows["test-lock-watch.yml"] = "watch.yml"
     for name, template in workflows.items():
         text = (TEMPLATES / template).read_text()
+        if not args.pin:
+            text = TOOL_CHECKOUT.sub(lambda checkout: (TEMPLATES / "release.yml").read_text() + checkout[0], text)
         for key, value in values.items():
             text = text.replace(key, value)
         write(root, f".github/workflows/{name}", text)

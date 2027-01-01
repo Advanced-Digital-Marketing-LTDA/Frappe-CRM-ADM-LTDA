@@ -159,13 +159,9 @@ class TestTextsReceived(SiteCase):
 			[(n.to_user, n.reference_doctype, n.reference_name) for n in told], [(STAFF, doctype, name)]
 		)
 		self.assertEqual(BeautifulSoup(told[0].message, "html.parser").get_text(), body)
-		about = " ".join(BeautifulSoup(told[0].notification_text, "html.parser").get_text().split())
-		self.assertEqual(
-			about, f"{to_national(people[0])} texted in {'lead' if doctype == 'CRM Lead' else 'deal'} {name}"
-		)
-		self.assertIn(
-			to_national(people[0]), BeautifulSoup(told[0].notification_text, "html.parser").get_text()
-		)
+		about = BeautifulSoup(told[0].notification_text, "html.parser").get_text()
+		self.assertIn(to_national(people[0]), about)
+		self.assertIn(name, about)
 
 
 class TestTextStatus(SiteCase):

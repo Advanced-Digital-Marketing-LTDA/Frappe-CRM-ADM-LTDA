@@ -104,7 +104,7 @@
       current = null
       return
     }
-    if (current?.doctype !== rec.doctype || current?.name !== rec.name) {
+    if (current?.name !== rec.name || current?.doctype !== rec.doctype) {
       closePanel()
       current = rec
       subscribe(rec)

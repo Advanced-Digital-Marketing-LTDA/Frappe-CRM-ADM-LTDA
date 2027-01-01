@@ -1,0 +1,15 @@
+{
+  "base_branch": "main",
+  "test_command": "bash scripts/ci/test.sh",
+  "mutation_command": "\"$HOME/adm-crm-bench/mutation/bin/python\" scripts/ci/mutation.py",
+  "judge_globs": [
+    "scripts/ci/*",
+    "vitest.config.js",
+    "stryker.config.json"
+  ],
+  "setup_command": "bash scripts/ci/setup.sh",
+  "junit": [
+    "reports/*.xml"
+  ],
+  "min_score": 0.8
+}

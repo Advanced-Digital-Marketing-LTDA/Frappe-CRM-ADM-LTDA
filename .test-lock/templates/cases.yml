@@ -1,0 +1,43 @@
+# Runs the private acceptance cases against the merge result. This file is read from the base branch, so a pull
+# request cannot change it. The change's code runs as an unprivileged user and its output is not shown.
+name: test-lock cases
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  cases:
+    name: test-lock private cases
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Advanced-Digital-Marketing-LTDA/test-lock
+          ref: TEST_LOCK_COMMIT
+          persist-credentials: false
+          path: .test-lock-judge
+      - name: Fetch the merge result
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          TOKEN: ${{ github.token }}
+        run: |
+          mv .test-lock-judge "$RUNNER_TEMP/judge"
+          git -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q origin "+refs/pull/$NUMBER/merge"
+      - name: Fetch the private cases
+        env:
+          TOKEN: ${{ secrets.TEST_LOCK_CASES_TOKEN }}
+        run: |
+          git init -q "$RUNNER_TEMP/cases"
+          git -C "$RUNNER_TEMP/cases" -c http.extraheader="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)" \
+            fetch -q --depth 1 https://github.com/CASES_REPOSITORY CASES_COMMIT
+          git -C "$RUNNER_TEMP/cases" checkout -q FETCH_HEAD
+      - name: Run the private cases
+        run: |
+          python3 -I "$RUNNER_TEMP/judge/plugins/test-lock/run.py" cases \
+            --base "$(git rev-parse FETCH_HEAD^1)" --head "$(git rev-parse FETCH_HEAD)" --cases "$RUNNER_TEMP/cases"

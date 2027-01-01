@@ -12,7 +12,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          ref: claude/ci-test-scripts
+          ref: main
           fetch-depth: 0
           persist-credentials: false
       - run: bash scripts/ci/setup.sh
@@ -20,7 +20,8 @@ jobs:
       - run: |
           git clone -q https://github.com/Advanced-Digital-Marketing-LTDA/test-lock "$RUNNER_TEMP/tl"
           git -C "$RUNNER_TEMP/tl" checkout -q 6a31d4ef18bc512729f411639564fdaaaff170fb
-          git branch main origin/main
+          git switch -q -c audit
+          git branch -f main origin/main
       - name: Audit and install
         env:
           CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}

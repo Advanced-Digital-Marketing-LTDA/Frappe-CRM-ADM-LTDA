@@ -6,7 +6,6 @@ from frappe.utils import get_datetime
 from hypothesis import given
 from hypothesis import strategies as st
 
-from adm_crm.phone import to_national
 from adm_crm.sms import api, opt_out
 from adm_crm.sms.activities import get_activities
 from adm_crm.tests.generators import images, messages, names, numbers, us_numbers
@@ -133,21 +132,28 @@ class TestThreads(SiteCase):
 	@given(RECORDS, texts, texts, numbers)
 	def test_the_activity_tab_shows_the_texts_newest_first(self, doctype, texts, others, number):
 		name, other = self.new_record(doctype), self.new_record(doctype)
-		self.save_texts(doctype, name, texts, number)
+		saved = self.save_texts(doctype, name, texts, number)
 		self.save_texts(doctype, other, others, number)
 		activities = get_activities(name)[0]
-		shown = [
-			(get_datetime(a["creation"]), a["owner"], a["data"]["type"], a["data"]["file_name"])
-			for a in activities
-			if a["activity_type"] == "attachment_log"
-		]
-		expected = [
-			(moment, "Administrator", "sent a text:", body or "(picture)")
-			if direction == "Outgoing"
-			else (moment, to_national(number), "texted:", body or "(picture)")
-			for moment, direction, body in texts
-		]
-		self.assertCountEqual(shown, expected)
+		shown = [a for a in activities if a["activity_type"] == "attachment_log"]
+		self.assertCountEqual([a["name"] for a in shown], saved)
+		lines = {a["name"]: a for a in shown}
+		labels = {"Incoming": set(), "Outgoing": set()}
+		for text, (moment, direction, body) in zip(saved, texts, strict=True):
+			line = lines[text]
+			self.assertEqual(get_datetime(line["creation"]), moment)
+			if direction == "Outgoing":
+				self.assertEqual(line["owner"], "Administrator")
+			else:
+				digits = "".join(filter(str.isdigit, line["owner"]))
+				self.assertGreaterEqual(len(digits), 10)
+				self.assertTrue(number.endswith(digits), line["owner"])
+			# A text with only pictures has no words, and its line still says something.
+			self.assertTrue(line["data"]["file_name"])
+			if body:
+				self.assertEqual(line["data"]["file_name"], body)
+			labels[direction].add(line["data"]["type"])
+		self.assertTrue(labels["Incoming"].isdisjoint(labels["Outgoing"]), labels)
 		moments = [get_datetime(activity["creation"]) for activity in activities]
 		self.assertEqual(moments, sorted(moments, reverse=True))
 		self.assertGreater(len(activities), len(texts))

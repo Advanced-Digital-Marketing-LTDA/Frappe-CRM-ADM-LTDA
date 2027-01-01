@@ -84,6 +84,54 @@ GIT_ACTS = ("--ou", "--ext", "--exe", "--up")
 GH_READS = {"--jq", "-q", "--paginate", "--include", "-i", "--silent", "--slurp", "--template", "-t"}
 # Text that can run another command, or that only the shell can finish reading: here-documents, continued lines, $'\...'.
 UNSETTLED = re.compile(r"\$\(|`|[<>]\(|<<|\\\n|\$'[^']*\\")
+# In single quotes the shell leaves $ and { alone. They get stand-ins there, so the ones it may fill in stand out.
+_QUOTED = str.maketrans("${", "\ue000\ue001")
+_UNQUOTED = str.maketrans("\ue000\ue001", "${")
+# Options of find and rg that write a file or start a program. In rg, z counts unless it belongs to another option's value.
+FIND_ACTS = re.compile(r"-(?:exec|ok)(?:dir)?|-delete|-fls|-fprint[f0]?")
+RG_ACTS = re.compile(r"(?s)--(?:pre|hostname-bin)(?:=.*)?|--search-zip|-[^-ABCEMTdefgjmrtz]*z.*")
+# What can start a program or write a file in awk: system(), a single |, >, and gawk's @ and extension().
+AWK_ACTS = re.compile(r"system|extension|[@>]|(?<!\|)\|(?!\|)")
+# sed commands that print, delete from the output or stop, each with the lines it is for.
+_LINE = r"(?:\d+|\$|/(?:\\.|[^\\/])*/)"
+_PRINT = rf"(?:{_LINE}(?:,[+~]?{_LINE})?)?!?[pdq=]"
+SED_PRINTS = re.compile(rf"{_PRINT}(?:[;\s]+{_PRINT})*[;\s]*")
+SED_SWITCHES = re.compile(r"-[nErsuz]+|--(?:quiet|silent|regexp-extended|separate)")
+
+
+def _sed_prints(args):
+    """True when sed gets only scripts that print, and no option that is not known to be safe."""
+    scripts, others, after_e = [], [], False
+    for word in args:
+        if after_e:
+            scripts.append(word)
+            after_e = False
+        elif re.fullmatch(r"-[nErsuz]*e", word):
+            after_e = True
+        elif not word.startswith("-"):
+            others.append(word)
+        elif not SED_SWITCHES.fullmatch(word):
+            return False
+    return all(SED_PRINTS.fullmatch(script) for script in scripts or others[:1] or [""])
+
+
+def _awk_prints(args):
+    """True when awk gets its program in the command, and the program can only print."""
+    while args and args[0].startswith("-"):
+        if args[0][:2] not in ("-F", "-v"):
+            return False
+        args = args[1 if args[0][2:] else 2:]
+    return bool(args) and not AWK_ACTS.search(args[0])
+
+
+# Programs that read, each with what tells whether these words keep it to reading.
+SEARCHERS = {
+    "stat": lambda args: True,
+    "find": lambda args: not any(FIND_ACTS.fullmatch(w) for w in args),
+    "rg": lambda args: not any(RG_ACTS.fullmatch(w) for w in args),
+    "sed": _sed_prints,
+    "awk": _awk_prints,
+}
 
 
 def _reads(words, targets):
@@ -96,6 +144,9 @@ def _reads(words, targets):
     # The shell can turn these into options that are not in the text.
     if any("$" in w or "{" in w for w in args):
         return False
+    args = [w.translate(_UNQUOTED) for w in args]
+    if program in SEARCHERS:
+        return SEARCHERS[program](args)
     if program == "git":
         acts = GIT_ACTS + (("--u",) if args[:1] == ["ls-remote"] else ())
         return bool(args) and args[0] in GIT_READERS and not any(w.startswith(acts) for w in args)
@@ -106,7 +157,8 @@ def _reading(command):
     """For each simple command, whether it can only read."""
     if UNSETTLED.search(command):
         return [False for _ in segments(command)]
-    return [_reads(words, targets) if words else not targets for words, targets, _ in segments(command)]
+    marked = _APART.sub(lambda m: m[0].translate(_QUOTED) if m[0].startswith("'") else m[0], command)
+    return [_reads(words, targets) if words else not targets for words, targets, _ in segments(marked)]
 
 
 def reads_only(command):
@@ -161,13 +213,55 @@ def _names_test(words):
     return bool(TEST_WORD.search(_FOLDER.sub(lambda m: m[0] if TEST_WORD.fullmatch(m[1]) else "", " ".join(words))))
 
 
+# Programs that run what they are piped when a lone - or nothing but options follows them.
+INTERPRETERS = {"python", "python3", "node", "ruby", "perl", "php"}
+# Programs that start another one with the names they are piped, and their options that take the next word.
+HANDERS = {"xargs", "parallel"}
+_TAKES_NEXT = re.compile(r"-[adEIjLnPs]")
+# Programs that start the one named after their own options, and leave it what they are piped.
+WRAPPERS = {"chroot", "doas", "env", "exec", "flock", "ionice", "nice", "nohup", "setsid", "stdbuf", "sudo", "taskset",
+            "timeout", "unbuffer"}
+# Programs that start nothing, whatever name they are given.
+_STARTS_NOTHING = {"[", "[[", "basename", "chmod", "cp", "dirname", "echo", "for", "md5sum", "mv", "printf", "read",
+                   "readlink", "realpath", "rm", "select", "sha256sum", "touch"}
+_LOOPS = ("while", "until", "for", "select")
+
+
+def _starts(words):
+    """True when a command that gets the name of a test file may run that file."""
+    # Here a variable is the name of a file, so it gives no option.
+    named = [w.translate(_QUOTED) for w in words]
+    return bool(words) and not (os.path.basename(words[0]) in _STARTS_NOTHING or _reads(named, ()) or _only_talks(words))
+
+
+def _runs_piped(words):
+    """True when a command may run a test script, or a file by its name, that is piped to it."""
+    program, args = os.path.basename("".join(words[:1])), words[1:]
+    if program in HANDERS:
+        while args and args[0].startswith("-"):
+            args = args[2 if _TAKES_NEXT.fullmatch(args[0]) else 1:]
+        return _starts(args)
+    if program in WRAPPERS:
+        # An option can take the next word, and env -S takes a whole command as one, so the program may be any of them.
+        args = " ".join(args).split()
+        return any(_runs_piped(args[i:]) for i, w in enumerate(args) if os.path.basename(w) not in WRAPPERS)
+    return program in SHELLS or program in INTERPRETERS and ("-" in args or all(w.startswith("-") for w in args))
+
+
 def _testing(parsed):
-    """For each simple command, whether it may run tests: by its own words, or as a shell that is piped a test script."""
-    found, fed = [], False
+    """For each simple command, whether it may run tests: by its own words, or by what is piped to it or to its loop."""
+    found, fed, loops, ran = [], False, 0, False
     for words, targets, after in parsed:
         words = words + [t for t in targets if "$(" in t or "`" in t]
-        shell = os.path.basename("".join(words[opening(words):][:1])) in SHELLS
-        found.append(fed and shell or _names_test(words) and not _only_talks(words))
+        start = opening(words)
+        command, ends = words[start:], words[:1] == ["done"]
+        if fed or loops:
+            loops += sum(w in _LOOPS for w in words[:start + 1])
+        starts = loops > 0 and _starts(command)
+        ran = loops > 0 and (ran or starts)
+        # The result of a loop is the result of its `done`.
+        found.append(fed and _runs_piped(command) or starts or ran and ends or _names_test(words) and not _only_talks(words))
+        loops = max(0, loops - ends)
         fed = after in ("|", "(", ")") and (fed or _names_test(words))
     return found
 

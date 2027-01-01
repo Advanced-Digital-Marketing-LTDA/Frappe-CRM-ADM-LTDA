@@ -4,6 +4,7 @@ from contextlib import contextmanager
 from pathlib import Path
 from unittest.mock import patch
 from urllib.parse import urlencode
+from xml.etree import ElementTree
 
 import frappe
 from frappe.handler import execute_cmd
@@ -13,7 +14,7 @@ from frappe.utils.password import set_encrypted_password
 from hypothesis import HealthCheck, settings
 from twilio.request_validator import RequestValidator
 from werkzeug.test import EnvironBuilder
-from werkzeug.wrappers import Request
+from werkzeug.wrappers import Request, Response
 
 HOST = "crm.example.com"
 PHONE_SETTINGS = "ADM Phone Settings"
@@ -107,6 +108,13 @@ class SiteCase(IntegrationTestCase):
 			"X-Forwarded-Proto": "https",
 		}
 		return self.request(method, http, form={**params, **(sent or {})}, headers=headers)
+
+	def answer(self, method: str, params: dict) -> ElementTree.Element:
+		"""What a webhook tells Twilio to do. Twilio only follows an answer that is XML."""
+		response = self.webhook(method, params)
+		self.assertIsInstance(response, Response)
+		self.assertEqual(response.mimetype, "text/xml")
+		return ElementTree.fromstring(response.get_data(as_text=True))
 
 	def request(
 		self,

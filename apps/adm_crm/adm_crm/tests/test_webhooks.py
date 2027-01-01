@@ -29,11 +29,15 @@ class TestWebhooks(SiteCase):
 		self.assertEqual(self.written(), before)
 
 	# rule: R-webhooks-1
+	# rule: R-webhooks-3
 	@on_site
 	@given(webhooks, sids, st.lists(sids, min_size=2, max_size=2, unique=True), us_numbers, messages)
-	def test_a_request_twilio_did_not_sign_is_refused(self, method, sid, tokens, sender, body):
+	def test_a_request_that_is_opened_as_a_page_or_that_twilio_did_not_sign_is_refused(
+		self, method, sid, tokens, sender, body
+	):
 		self.twilio_settings(token=tokens[0])
 		params = {WEBHOOKS[method]: f"XX{sid}", "From": sender, "To": sender, "Body": body}
+		self.assert_refused(method, params, http="GET")
 		self.assert_refused(method, params, signature="")
 		self.assert_refused(method, params, sent={"Body": f"{body}!"})
 		url = f"https://{HOST}/api/method/{method}"
@@ -51,19 +55,11 @@ class TestWebhooks(SiteCase):
 		self.assert_refused(method, {**params, "AccountSid": f"AC{accounts[1]}"})
 		self.assert_refused(method, {**params, "AccountSid": ""})
 
-	# rule: R-webhooks-3
-	@on_site
-	@given(webhooks, sids)
-	def test_a_webhook_cannot_be_opened_as_a_page(self, method, sid):
-		self.twilio_settings()
-		with self.assertRaises(frappe.PermissionError):
-			self.webhook(method, {WEBHOOKS[method]: sid}, http="GET")
-
 	# rule: R-webhooks-4
 	@on_site
 	@given(sids, sids)
 	def test_twilio_is_used_with_the_account_in_the_crm_settings(self, sid, token):
 		self.twilio_settings(sid=sid, token=token)
+		self.assertEqual(twilio_account.auth(), (f"AC{sid}", token))
 		client = twilio_account.client()
 		self.assertEqual((client.username, client.password), (f"AC{sid}", token))
-		self.assertEqual(twilio_account.auth(), (f"AC{sid}", token))

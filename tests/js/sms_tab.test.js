@@ -268,32 +268,22 @@ test('a thread that cannot be loaded shows why, once', () =>
   }))))
 
 // rule: R-tab-7
-test('an answer for a record that was left is not shown', () =>
-  fc.assert(fc.asyncProperty(kind, kind, thread, thread, fc.boolean(), onNewServer(async (before, after, left, shown, fails) => {
+test('an answer for a record or tab that was left is not shown', () =>
+  fc.assert(fc.asyncProperty(kind, thread, fc.option(fc.tuple(kind, thread)), fc.boolean(), onNewServer(async (kind, left, next, fails) => {
     let answer
     server.waiting.get_thread = new Promise((resolve) => (answer = resolve))
-    await openTab(before, { ...left, messages: [{ direction: 'Incoming', body: 'of the first', media: [] }] })
+    await openTab(kind, { ...left, messages: [{ direction: 'Incoming', body: 'of the first', media: [] }] })
     delete server.waiting.get_thread
-    await openTab(after, shown)
+    // The user opens another record, or closes the tab.
+    if (next) await openTab(...next)
+    else find('.native').click()
     if (fails) server.refuses.get_thread = refusals[0]('left')
     answer()
     await settle()
+    const shown = next ? next[1].messages : []
+    expect(document.querySelectorAll('.adm-sms-panel').length).toBe(Number(Boolean(next)))
     expect(find('.adm-sms-error[role=alert]')).toBeNull()
-    expect(texts('.adm-sms-body')).toEqual(shown.messages.map((message) => message.body).filter(Boolean))
-    expect(document.querySelectorAll('.adm-sms-panel').length).toBe(1)
-  }))))
-
-// rule: R-tab-7
-test('an answer for a tab that was closed is not shown', () =>
-  fc.assert(fc.asyncProperty(kind, thread, fc.boolean(), onNewServer(async (kind, thread, fails) => {
-    let answer
-    server.waiting.get_thread = new Promise((resolve) => (answer = resolve))
-    await openTab(kind, thread)
-    find('.native').click()
-    if (fails) server.refuses.get_thread = refusals[0]('left')
-    answer()
-    await settle()
-    expect(find('.adm-sms-panel')).toBeNull()
+    expect(texts('.adm-sms-body')).toEqual(shown.map((message) => message.body).filter(Boolean))
   }))))
 
 // rule: R-tab-4

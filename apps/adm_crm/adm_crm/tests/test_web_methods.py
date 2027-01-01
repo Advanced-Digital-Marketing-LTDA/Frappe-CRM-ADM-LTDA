@@ -25,6 +25,7 @@ class TestWebMethods(ScreenCase):
 		staff = self.new_user(STAFF, "Sales Manager")
 		record = {"reference_doctype": doctype, "reference_name": name}
 		thread = self.request(THREAD, query=record, user=staff)
+		self.assertIsInstance(thread, dict)
 		self.assertEqual([(text.name, text.body) for text in thread["messages"]], [(saved, body)])
 		activities = self.request(ACTIVITIES, query={"name": name}, user=staff)[0]
 		self.assertIn(

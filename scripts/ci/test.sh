@@ -18,5 +18,5 @@ export -f test_module
 status=0
 (cd apps/adm_crm && find adm_crm -name 'test_*.py' -printf '%s %P\n') | sort -rn | sed 's|^[0-9]* |adm_crm.|; s|/|.|g; s|\.py$||' |
 	xargs -r -P 4 -I {} --process-slot-var=SLOT bash -c 'set -o pipefail; test_module {}' || status=1
-npx vitest run || status=1
+node_modules/.bin/vitest run || status=1
 exit $status

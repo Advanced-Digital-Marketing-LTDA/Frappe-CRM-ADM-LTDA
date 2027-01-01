@@ -1,0 +1,119 @@
+# Runs the pull request's code with no network after setup: the base branch's tests against the change and against
+# the merge result, and mutation tests with the base branch's scripts.
+name: test-lock run
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  tests:
+    name: test-lock base tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Advanced-Digital-Marketing-LTDA/test-lock
+          ref: 6a31d4ef18bc512729f411639564fdaaaff170fb
+          persist-credentials: false
+          path: .test-lock-judge
+      - name: Run the base branch's tests on the change
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mv .test-lock-judge "$RUNNER_TEMP/judge"
+          python3 -I "$RUNNER_TEMP/judge/plugins/test-lock/run.py" ci tests --base "$BASE" --evidence "$RUNNER_TEMP/evidence"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-lock-evidence-tests
+          path: ${{ runner.temp }}/evidence
+          retention-days: 30
+  merge-tests:
+    name: test-lock merge tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Advanced-Digital-Marketing-LTDA/test-lock
+          ref: 6a31d4ef18bc512729f411639564fdaaaff170fb
+          persist-credentials: false
+          path: .test-lock-judge
+      - name: Run the base branch's tests on the merge result
+        run: |
+          mv .test-lock-judge "$RUNNER_TEMP/judge"
+          python3 -I "$RUNNER_TEMP/judge/plugins/test-lock/run.py" ci merge-tests --base "$(git rev-parse HEAD^1)" --evidence "$RUNNER_TEMP/evidence"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-lock-evidence-merge-tests
+          path: ${{ runner.temp }}/evidence
+          retention-days: 30
+  mutation:
+    name: test-lock mutation
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Advanced-Digital-Marketing-LTDA/test-lock
+          ref: 6a31d4ef18bc512729f411639564fdaaaff170fb
+          persist-credentials: false
+          path: .test-lock-judge
+      - name: Mutate the changed code
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          mv .test-lock-judge "$RUNNER_TEMP/judge"
+          python3 -I "$RUNNER_TEMP/judge/plugins/test-lock/run.py" ci mutation --base "$BASE" --evidence "$RUNNER_TEMP/evidence"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-lock-evidence-mutation
+          path: ${{ runner.temp }}/evidence
+          retention-days: 30
+  summary:
+    name: test-lock summary
+    needs: [tests, merge-tests, mutation]
+    if: always()
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Advanced-Digital-Marketing-LTDA/test-lock
+          ref: 6a31d4ef18bc512729f411639564fdaaaff170fb
+          persist-credentials: false
+          path: .test-lock-judge
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: test-lock-evidence-*
+          merge-multiple: true
+          path: ${{ runner.temp }}/evidence
+      - name: Judge the run
+        run: |
+          mv .test-lock-judge "$RUNNER_TEMP/judge"
+          python3 -I "$RUNNER_TEMP/judge/plugins/test-lock/run.py" summary --evidence "$RUNNER_TEMP/evidence"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-lock-summary
+          path: ${{ runner.temp }}/evidence
+          retention-days: 90

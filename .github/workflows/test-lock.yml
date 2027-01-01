@@ -1,0 +1,27 @@
+# Judges every pull request with the lock from the test-lock repository. It reads the change and never runs it.
+name: test-lock
+on:
+  pull_request_target:
+    types: [opened, synchronize, reopened]
+permissions:
+  contents: read
+jobs:
+  test-lock:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Advanced-Digital-Marketing-LTDA/test-lock
+          ref: 6a31d4ef18bc512729f411639564fdaaaff170fb
+          path: .test-lock-judge
+      - name: Check the change
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+          HEAD: ${{ github.event.pull_request.head.sha }}
+        run: |
+          git fetch origin "+refs/pull/$NUMBER/head"
+          python3 -I .test-lock-judge/plugins/test-lock/run.py check --base "$BASE" --head "$HEAD"

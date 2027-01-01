@@ -1,0 +1,30 @@
+# Each day: an issue for a failing or missing scheduled run, closed when a newer run passes.
+name: test-lock watch
+on:
+  schedule:
+    - cron: "17 6 * * *"
+  workflow_dispatch:
+permissions:
+  contents: read
+  actions: read
+  issues: write
+jobs:
+  watch:
+    name: test-lock watch
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: Advanced-Digital-Marketing-LTDA/test-lock
+          ref: TEST_LOCK_COMMIT
+          persist-credentials: false
+          path: .test-lock-judge
+      - name: Check the latest runs
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mv .test-lock-judge "$RUNNER_TEMP/judge"
+          python3 -I "$RUNNER_TEMP/judge/plugins/test-lock/run.py" watch

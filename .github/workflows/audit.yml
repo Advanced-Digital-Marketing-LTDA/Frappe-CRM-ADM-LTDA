@@ -1,0 +1,47 @@
+# Runs test-lock's audit and install once, on a runner where Claude Code can sign in. Never merged.
+name: test-lock audit
+on:
+  push:
+    branches: [claude/ci-probe]
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: claude/ci-test-scripts
+          fetch-depth: 0
+          persist-credentials: false
+      - run: bash scripts/ci/setup.sh
+      - run: npm install --global @anthropic-ai/claude-code@2.1.358
+      - run: |
+          git clone -q https://github.com/Advanced-Digital-Marketing-LTDA/test-lock "$RUNNER_TEMP/tl"
+          git -C "$RUNNER_TEMP/tl" checkout -q 6a31d4ef18bc512729f411639564fdaaaff170fb
+          git branch main origin/main
+      - name: Audit and install
+        env:
+          CLAUDE_CODE_OAUTH_TOKEN: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+        run: |
+          echo "Reply with: ok" | claude -p --safe-mode --tools "" --no-session-persistence --output-format json > "$RUNNER_TEMP/signin.json" ||
+            { jq -r .result "$RUNNER_TEMP/signin.json"; exit 1; }
+          TEST_LAUNCHER=$PWD/scripts/ci/launch_mutant.py python3 -I "$RUNNER_TEMP/tl/plugins/test-lock/run.py" install "$PWD" \
+            --base main --test "bash scripts/ci/test.sh" \
+            --mutation '"$HOME/adm-crm-bench/mutation/bin/python" scripts/ci/mutation.py' \
+            --setup "bash scripts/ci/setup.sh" --junit "reports/*.xml" --min-score 0.8 --owner Bonobo791 \
+            --pin 6a31d4ef18bc512729f411639564fdaaaff170fb \
+            --judge "scripts/ci/*" --judge vitest.config.js --judge stryker.config.json > "$RUNNER_TEMP/install.txt" 2>&1
+      - if: always()
+        run: |
+          cat "$RUNNER_TEMP/install.txt"
+          git add -A
+          git diff --cached --binary > "$RUNNER_TEMP/lock.patch"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: test-lock-install
+          path: |
+            ${{ runner.temp }}/install.txt
+            ${{ runner.temp }}/lock.patch

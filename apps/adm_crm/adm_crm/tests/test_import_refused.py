@@ -16,6 +16,23 @@ from adm_crm.tests.gohighlevel import (
 
 unlimited = settings(deadline=None)
 
+NO_ANSWER = (401, 403, 500, 503)
+refused_lists = st.tuples(
+	locations(),
+	st.sampled_from(
+		[
+			"/contacts/search",
+			"/opportunities/search",
+			"/conversations/messages/export",
+			"/opportunities/pipelines",
+		]
+	),
+	st.sampled_from([400, *NO_ANSWER]),
+)
+refused_users = st.tuples(
+	locations(owners=st.just(OWNER)), st.just("/users/user-1"), st.sampled_from(NO_ANSWER)
+)
+
 
 class TestWhatCannotMove(IntegrationTestCase):
 	# rule: R-refused-1
@@ -114,32 +131,10 @@ class TestWhatCannotMove(IntegrationTestCase):
 		)
 
 	# rule: R-refused-5
-	@unlimited
-	@given(
-		locations(owners=st.just(OWNER)),
-		st.sampled_from(
-			[
-				"/contacts/search",
-				"/opportunities/search",
-				"/conversations/messages/export",
-				"/opportunities/pipelines",
-			]
-		)
-		| st.just("/users/user-1"),
-		st.sampled_from([401, 403, 500, 503]),
-	)
-	def test_a_refused_token_or_a_service_that_does_not_answer_stops_the_run(self, location, path, status):
+	@settings(deadline=None, max_examples=200)
+	@given(refused_lists | refused_users)
+	def test_a_refused_list_or_token_or_a_service_that_does_not_answer_stops_the_run(self, refusal):
+		location, path, status = refusal
 		location.refused = {path: status}
-		with self.assertRaises(requests.HTTPError):
-			import_into(CRM(), location)
-
-	# rule: R-refused-5
-	@unlimited
-	@given(
-		locations(),
-		st.sampled_from(["/contacts/search", "/opportunities/search", "/conversations/messages/export"]),
-	)
-	def test_a_refused_list_stops_the_run(self, location, path):
-		location.refused = {path: 400}
 		with self.assertRaises(requests.HTTPError):
 			import_into(CRM(), location)
